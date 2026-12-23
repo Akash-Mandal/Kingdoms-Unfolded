@@ -192,7 +192,8 @@ func break_treaty(kingdom_id: String) -> bool:
 
 func gift_to(kingdom_id: String, gold_amount: int = 10) -> bool:
 	var g: Variant = get_node_or_null("/root/Game")
-	var cost: int = clampi(gold_amount, 5, 50)	if g != null and "resources" in g and g.resources is Dictionary:
+	var cost: int = clampi(gold_amount, 5, 50)
+	if g != null and "resources" in g and g.resources is Dictionary:
 		var stock: float = float(g.resources.get("gold", {}).get("stock", 999.0))
 		if stock < float(cost):
 			return false

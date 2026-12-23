@@ -52,7 +52,8 @@ func can_unlock(id: String) -> bool:
 	var cost: Dictionary = entry.get("cost", {})
 	var need_gold: float = float(cost.get("gold", 0.0))
 	var need_know: float = float(cost.get("knowledge", 0.0))
-	if need_gold > 0.0 and Game.get_stock("gold") < need_gold and researching == "":
+	var g: Node = get_node_or_null("/root/Game") if is_inside_tree() else null
+	if need_gold > 0.0 and g != null and g.has_method("get_stock") and float(g.call("get_stock", "gold")) < need_gold and researching == "":
 		return false
 	if need_know <= 0.0:
 		return false
@@ -66,19 +67,23 @@ func start_research(id: String) -> bool:
 	var entry: Dictionary = catalog[id]
 	var cost: Dictionary = entry.get("cost", {})
 	var need_gold: float = float(cost.get("gold", 0.0))
-	if need_gold > 0.0:
-		var r: Dictionary = Game.resources.get("gold", {})
+	var g := _game()
+	if need_gold > 0.0 and g != null:
+		var r: Dictionary = (g.get("resources") as Dictionary).get("gold", {})
 		if float(r.get("stock", 0.0)) < need_gold:
 			research_failed.emit("Not enough gold")
 			return false
 		r["stock"] = float(r["stock"]) - need_gold
-		Game.resources_changed.emit()
+		g.emit_signal("resources_changed")
 	if researching != id:
 		researching = id
 		progress = 0.0
 		research_started.emit(id)
-		Game.resources_changed.emit()
+		if g != null:
+			g.emit_signal("resources_changed")
 	return true
+func _game() -> Node:
+	return get_node_or_null("/root/Game") if is_inside_tree() else null
 func unlock(id: String) -> bool:
 	if not catalog.has(id):
 		return false
@@ -91,8 +96,10 @@ func unlock(id: String) -> bool:
 	progress = 0.0
 	tech_unlocked.emit(id)
 	_push_visible_event(id)
-	Game.resources_changed.emit()
-	Game.population_changed.emit()
+	var g := _game()
+	if g != null:
+		g.emit_signal("resources_changed")
+		g.emit_signal("population_changed")
 	return true
 func _prereqs_met(id: String) -> bool:
 	var entry: Dictionary = catalog.get(id, {})
@@ -114,15 +121,18 @@ func tick() -> void:
 	if total <= 0.0:
 		_complete()
 		return
-	var stock: float = Game.get_stock("knowledge")
+	var g := _game()
+	if g == null:
+		return
+	var stock: float = float(g.call("get_stock", "knowledge"))
 	if stock <= 0.01:
 		return
 	var need: float = total - progress
 	var consume: float = minf(stock, minf(need, 10.0))
-	Game.resources["knowledge"]["stock"] = stock - consume
+	(g.get("resources") as Dictionary)["knowledge"]["stock"] = stock - consume
 	progress += consume
 	research_progressed.emit(researching, progress, total)
-	Game.resources_changed.emit()
+	g.emit_signal("resources_changed")
 	if progress >= total - 0.001:
 		_complete()
 func _complete() -> void:
@@ -134,17 +144,23 @@ func _complete() -> void:
 	progress = 0.0
 	tech_unlocked.emit(done)
 	_push_visible_event(done)
-	var an: Node = get_node_or_null("/root/Analytics")
+	var an: Node = get_node_or_null("/root/Analytics") if is_inside_tree() else null
 	if an != null and an.has_method("track"):
 		an.call("track", "tech_completed", {"id": done})
-	Game.resources_changed.emit()
-	Game.population_changed.emit()
+	var g := _game()
+	if g != null:
+		g.emit_signal("resources_changed")
+		g.emit_signal("population_changed")
 func _push_visible_event(id: String) -> void:
+	var g := _game()
+	if g == null:
+		return
 	var entry: Dictionary = catalog.get(id, {})
 	var txt: String = "Research complete: %s — %s" % [String(entry.get("name", id)), String(entry.get("visible_upgrade", ""))]
-	var ev := {"id": Game.events.size(), "turn": Game.turn, "type": "tech", "severity": 1, "text": txt, "tech_id": id}
-	Game.events.push_front(ev)
-	Game.event_occurred.emit(ev)
+	var evs: Array = g.get("events") as Array
+	var ev := {"id": evs.size(), "turn": int(g.get("turn")), "type": "tech", "severity": 1, "text": txt, "tech_id": id}
+	evs.push_front(ev)
+	g.emit_signal("event_occurred", ev)
 func get_total_prod_mult(key: String) -> float:
 	var m := 1.0
 	for tid in unlocked:

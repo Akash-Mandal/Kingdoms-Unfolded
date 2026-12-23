@@ -80,7 +80,7 @@ func _build_multimesh_nodes() -> void:
 	_mm_head.multimesh = MultiMesh.new()
 	_mm_head.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_mm_head.multimesh.use_colors = true
-	_mm_head.multimesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_mm_head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_mm_head.visibility_range_end = 140.0
 	var sph := SphereMesh.new()
 	sph.radius = 0.28
@@ -329,6 +329,13 @@ func notify_buildings_changed() -> void:
 
 func _update_lod(force: bool) -> void:
 	var cam_pos := Vector3.ZERO
+	if _mm_body == null or _mm_head == null or _mm_billboard == null:
+		return
+	if _mm_body.multimesh == null or _mm_head.multimesh == null or _mm_billboard.multimesh == null:
+		return
+	if _mm_body.multimesh.instance_count < _agents.size():
+		_refresh_multimesh_counts()
+		return
 	if _camera != null:
 		cam_pos = _camera.global_position
 	else:
@@ -463,7 +470,8 @@ func _on_population_changed() -> void:
 		var excess := _agents.size() - target
 		for i in excess:
 			_agents.pop_back()
-			_prev_pos.pop_back()
+			if _prev_pos.size() > 0:
+				_prev_pos.resize(_prev_pos.size() - 1)
 		_hash_dirty = true
 		_rebuild_hash()
 		_refresh_multimesh_counts()

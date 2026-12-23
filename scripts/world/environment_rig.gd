@@ -22,7 +22,7 @@ func apply_graphics(cfg: Dictionary) -> void:
 	_glow_base = bool(cfg.get("glow_enabled", true))
 	if _env != null:
 		_env.glow_enabled = _glow_base
-		_env.fog_density = clampf(_env.fog_density * _fog_mult, 0.00005, 0.004)
+		_env.fog_density = clampf(0.00038 * _fog_mult, 0.00005, 0.004)
 	if _sun != null:
 		var sh: String = str(cfg.get("shadows", "soft"))
 		_sun.shadow_enabled = sh != "off"
