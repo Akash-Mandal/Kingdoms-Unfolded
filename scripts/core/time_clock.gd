@@ -13,7 +13,7 @@ const HOURS_PER_DAY := 24.0
 
 const SPEEDS: Array[int] = [0, 1, 4, 12]
 
-var sim_hour := 6.0    # dawn
+var sim_hour := 10.0   # bright morning
 var sim_day := 1
 var speed := 1         # 0 paused, 1×, 4×, 12×
 var _slow_mode := false

@@ -31,7 +31,10 @@ func _make_loop(path: String, vol: float) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.bus = "Master"
 	if ResourceLoader.exists(path):
-		p.stream = load(path) as AudioStream
+		var st := load(path) as AudioStream
+		if st is AudioStreamOggVorbis:
+			(st as AudioStreamOggVorbis).loop = true
+		p.stream = st
 	p.volume_db = vol
 	add_child(p)
 	return p

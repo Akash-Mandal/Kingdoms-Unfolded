@@ -23,7 +23,7 @@ const STEPS: Array[Dictionary] = [
 ]
 
 func _ready() -> void:
-	layer = 85
+	layer = 8
 	visible = false
 	if FileAccess.file_exists("user://tutorial_done.flag"):
 		return
@@ -34,12 +34,19 @@ func _ready() -> void:
 	set_process(true)
 
 func _build() -> void:
+	if _panel != null and is_instance_valid(_panel):
+		return
 	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	margin.offset_top = -140.0
-	margin.offset_bottom = -92.0
-	margin.add_theme_constant_override("margin_left", 12)
-	margin.add_theme_constant_override("margin_right", 12)
+	margin.anchor_left = 0.0
+	margin.anchor_right = 1.0
+	margin.anchor_top = 1.0
+	margin.anchor_bottom = 1.0
+	margin.offset_top = -182.0
+	margin.offset_bottom = -74.0
+	margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(margin)
 	_panel = PanelContainer.new()
 	_panel.add_theme_stylebox_override("panel", UITheme.panel_style(Color(0.12, 0.10, 0.08, 0.92), 10, Color(0.9, 0.78, 0.35, 0.9), 2))
@@ -151,6 +158,8 @@ func _finish() -> void:
 	set_process(false)
 
 func reset_tutorial() -> void:
+	_build()
+	_connect_signals()
 	_done = false
 	_step = 0
 	_elapsed = 0.0

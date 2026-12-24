@@ -67,9 +67,7 @@ func vibrate(duration_ms: int = 40, pattern: String = "tap") -> void:
 	if pattern == "heavy": dur = 80
 	elif pattern == "danger": dur = 120
 	elif pattern == "success": dur = 30
-	if OS.has_method("vibrate_handheld"):
-		OS.vibrate_handheld(dur)
-	elif Input.has_method("vibrate_handheld"):
+	if DisplayServer.get_name() == "Android" or OS.has_feature("mobile"):
 		Input.vibrate_handheld(dur)
 
 func haptic_for_event(kind: String) -> void:
