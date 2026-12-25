@@ -91,7 +91,7 @@ func _build_ui() -> void:
 	dim.color = Color(0.02, 0.025, 0.045, 0.62)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+		if UITheme.is_backdrop_tap(ev):
 			close()
 	)
 	root.add_child(dim)

@@ -55,6 +55,23 @@ Then open the **Actions** tab → run the workflow → grab the APK from the run
 godot --headless --path . --script res://scripts/tests/smoke_test.gd
 ```
 
+Camera and input tests run the same way: `test_camera.gd` and `test_input_scene.gd` in `scripts/tests/`.
+
+## Controls
+
+| Action | Touch | Mouse / trackpad |
+|---|---|---|
+| Move | One-finger drag | Left-drag, WASD, two-finger scroll |
+| Zoom | Pinch | Wheel, trackpad pinch |
+| Turn | Two-finger twist | Right-drag |
+| Tilt | Two fingers up/down | Right-drag |
+| Select / place | Tap | Click |
+| Position a building | Drag, let go to place | Move, click to place |
+| Focus | Double-tap | Double-click |
+| Cancel placing | Cancel button | Right-click, Esc |
+
+Tap the compass to face north. Sensitivity and invert options are under the sliders button on the right.
+
 ## House rules
 
 - Every download/install is logged in `INSTALL_LOG.md` *before* it happens.

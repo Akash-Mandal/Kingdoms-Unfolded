@@ -12,8 +12,8 @@ var _await_advance := false
 var _await_event := false
 const MAX_SECONDS := 300.0
 const STEPS: Array[Dictionary] = [
-	{"title": "Welcome, Ruler", "hint": "Your village awaits. Advisor: tap Farm then place it on plains — green ghost = can afford."},
-	{"title": "Place a Farm", "hint": "Tap the field where ghost is green. Farms feed the realm — grain→flour→bread."},
+	{"title": "Welcome, Ruler", "hint": "Drag to look around, pinch to zoom, twist to turn. When ready, tap Farm and place it where the ghost turns green."},
+	{"title": "Place a Farm", "hint": "Tap a field, or drag the ghost and let go where it is green. Farms feed the realm — grain→flour→bread."},
 	{"title": "Mill & Bakery chain", "hint": "Next build a Mill then Bakery: grain→flour→food. Chain keeps winter alive."},
 	{"title": "Tech & Build menu", "hint": "Open Build menu for housing, then Tech: unlocks boost yield. Try one research."},
 	{"title": "Advance Time", "hint": "Great! Now press End Turn to let a month pass. Watch seasons change."},

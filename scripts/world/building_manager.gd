@@ -1,17 +1,30 @@
 extends Node3D
 ## BuildingManager — owns placed buildings, wires real Kenney 3D GLB medieval kits
 ## for all 40 building types, renders a starter Royal Keep centerpiece, handles
-## tap/click-to-place raycasting, ghost preview, and CE economy recomputation.
+## placement and tap picking (gestures arrive from the camera controller), ghost
+## preview, and CE economy recomputation.
 
 signal place_failed(reason: String)
 signal ghost_update(pos: Variant, can_afford: bool)
 signal placement_changed(id: String)
+## A tap on the world. info: {kind: "citizen"|"building", name, detail, id, pos}, or empty for bare ground.
+signal entity_tapped(info: Dictionary)
 
 const FT_DIR := "res://assets/models/kenney_fantasy_town/"
 const CS_DIR := "res://assets/models/kenney_castle/"
 const BUILDING_CULL_DIST := 420.0
+const PICK_CITIZEN_PX := 34.0
+const PICK_BUILDING_DIST := 4.5
+const CLEAR_MARGIN := 2.0  # metres the camera keeps above roofs
+const CLEAR_RAMP := 6.0  # metres over which it climbs to that height
 
-var selected_id: String = ""
+## Catalog id being placed, or "" when not placing.
+var selected_id: String = "":
+	set(id):
+		if id != selected_id:
+			_ghost_pos = null
+			_ghost_held = false
+		selected_id = id
 var _terrain: Node3D
 var _camera: Camera3D
 
@@ -27,13 +40,19 @@ var _ghost_box: MeshInstance3D
 var _ghost_mat_ok: StandardMaterial3D
 var _ghost_mat_bad: StandardMaterial3D
 
-var _last_tap_ms := 0
-var _last_tap_pos := Vector2.ZERO
-var _tap_count := 0
+var _ghost_pos: Variant = null  # Vector3 chosen by touch, or null
+var _ghost_held := false  # true while touch, not the mouse, positions the ghost
+var _clear_volumes: Array[Vector4] = []  # x, z, radius, roof height
 
 func setup(terrain: Node3D, camera: Camera3D) -> void:
 	_terrain = terrain
 	_camera = camera
+	if _camera != null and _camera.has_signal("tapped"):
+		_camera.connect("tapped", _on_tapped)
+		_camera.connect("double_tapped", _on_double_tapped)
+		_camera.connect("secondary_tapped", _on_secondary_tapped)
+		_camera.connect("placement_moved", _on_placement_moved)
+		_camera.connect("placement_released", _on_placement_released)
 	if _terrain != null and not _terrain.is_inside_tree():
 		await _terrain.ready
 	_build_royal_keep_landmark()
@@ -56,33 +75,71 @@ func _process(delta: float) -> void:
 		if _ghost_root != null:
 			_ghost_root.visible = false
 		return
-	var mp := get_viewport().get_mouse_position()
-	var hover: Variant = _ray_to_terrain(mp)
-	_update_ghost(hover)
+	if _ghost_held and _using_touch():
+		_update_ghost(_ghost_pos)
+	elif _using_touch():
+		# No hover on touch: preview at screen centre until the player taps or drags.
+		_update_ghost(_ray_to_terrain(get_viewport().get_visible_rect().size * 0.5))
+	else:
+		_update_ghost(_ray_to_terrain(get_viewport().get_mouse_position()))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and selected_id != "":
-		selected_id = ""
-		placement_changed.emit("")
+		cancel_placement()
 		get_viewport().set_input_as_handled()
 
-func _is_over_ui() -> bool:
-	var vp := get_viewport()
-	if vp == null:
-		return false
-	return vp.gui_get_hovered_control() != null
+func _using_touch() -> bool:
+	return _camera != null and bool(_camera.get("using_touch"))
 
-func _handle_double_tap(screen_pos: Vector2) -> void:
-	var now := Time.get_ticks_msec()
-	if now - _last_tap_ms < 350 and screen_pos.distance_to(_last_tap_pos) < 40.0:
-		_tap_count += 1
+func cancel_placement() -> void:
+	selected_id = ""
+	placement_changed.emit("")
+
+# ───────── Gestures from the camera controller ─────────
+
+func _on_tapped(screen_pos: Vector2) -> void:
+	if selected_id != "":
+		_place_at(screen_pos)
 	else:
-		_tap_count = 1
-	_last_tap_ms = now
-	_last_tap_pos = screen_pos
-	if _tap_count == 2:
+		entity_tapped.emit(pick_at(screen_pos))
+
+func _on_double_tapped(screen_pos: Vector2) -> void:
+	if selected_id == "":
 		_focus_building_at(screen_pos)
-		_tap_count = 0
+
+func _on_secondary_tapped(_screen_pos: Vector2) -> void:
+	if selected_id != "":
+		cancel_placement()
+
+func _on_placement_moved(screen_pos: Vector2) -> void:
+	_ghost_held = true
+	_ghost_pos = _ray_to_terrain(screen_pos)
+
+func _on_placement_released(screen_pos: Vector2) -> void:
+	if selected_id != "":
+		_place_at(screen_pos)
+
+func _place_at(screen_pos: Vector2) -> void:
+	var world_pos: Variant = _ray_to_terrain(screen_pos)
+	if _using_touch():
+		_ghost_held = true
+		_ghost_pos = world_pos
+	else:
+		_ghost_held = false
+	if world_pos == null:
+		place_failed.emit("Aim at open terrain to place")
+		return
+	var wp: Vector3 = world_pos as Vector3
+	if wp.y < 0.85:
+		place_failed.emit("Cannot build in water")
+	elif not can_afford(selected_id):
+		place_failed.emit("Not enough resources")
+	elif not _has_space(wp):
+		place_failed.emit("Too close to another structure")
+	elif not try_place(selected_id, wp):
+		place_failed.emit("Could not place building")
+	else:
+		_ghost_pos = null
 
 func _focus_building_at(screen_pos: Vector2) -> void:
 	var wp: Variant = _ray_to_terrain(screen_pos)
@@ -92,47 +149,61 @@ func _focus_building_at(screen_pos: Vector2) -> void:
 	if _camera != null and _camera.has_method("focus_on"):
 		_camera.call("focus_on", Vector3(hp.x, _terrain_ground_height(hp.x, hp.z), hp.z), 32.0)
 
-func _input(event: InputEvent) -> void:
-	if selected_id == "":
-		if event is InputEventMouseButton:
-			var mb0 := event as InputEventMouseButton
-			if mb0.pressed and mb0.button_index == MOUSE_BUTTON_LEFT and not _is_over_ui():
-				_handle_double_tap(mb0.position)
-		return
-	if event is InputEventMouseButton:
-		var mb_cancel := event as InputEventMouseButton
-		if mb_cancel.pressed and mb_cancel.button_index == MOUSE_BUTTON_RIGHT:
-			selected_id = ""
-			placement_changed.emit("")
-			get_viewport().set_input_as_handled()
-			return
-	if _is_over_ui():
-		return
-	var is_touch: bool = (event is InputEventScreenTouch) and (event as InputEventScreenTouch).pressed
-	var is_click: bool = (event is InputEventMouseButton) and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT
-	if not is_touch and not is_click:
-		return
-	var pos: Vector2 = (event as InputEventScreenTouch).position if is_touch else (event as InputEventMouseButton).position
-	var world_pos: Variant = _ray_to_terrain(pos)
-	if world_pos == null:
-		place_failed.emit("Aim at open terrain to place")
-		if _ghost_root != null:
-			_ghost_root.visible = false
-		return
-	var wp: Vector3 = world_pos as Vector3
-	if wp.y < 0.85:
-		place_failed.emit("Cannot build in water")
-		return
-	if not can_afford(selected_id):
-		place_failed.emit("Not enough resources")
-		return
-	if not _has_space(wp):
-		place_failed.emit("Too close to another structure")
-		return
-	if not try_place(selected_id, wp):
-		place_failed.emit("Could not place building")
-		return
-	get_viewport().set_input_as_handled()
+## What a tap at screen_pos selects. Citizens win over buildings because they are smaller.
+func pick_at(screen_pos: Vector2) -> Dictionary:
+	if _camera == null:
+		return {}
+	var npc: Node = get_parent().get_node_or_null("AgentManager") if get_parent() != null else null
+	if npc != null and npc.has_method("pick_agent"):
+		var ag: Agent = npc.call("pick_agent", _camera, screen_pos, PICK_CITIZEN_PX)
+		if ag != null:
+			return {"kind": "citizen", "id": ag.id, "name": ag.agent_name, "detail": ag.job.capitalize(), "pos": ag.pos}
+	var wp: Variant = _ray_to_terrain(screen_pos)
+	if wp == null:
+		return {}
+	var at: Vector3 = wp as Vector3
+	var best: Node3D = null
+	var best_d := PICK_BUILDING_DIST
+	for n in _placed:
+		if not is_instance_valid(n):
+			continue
+		var d := Vector2(n.global_position.x - at.x, n.global_position.z - at.z).length()
+		if d < best_d:
+			best_d = d
+			best = n
+	if best == null:
+		return {}
+	var bid := str(best.get("building_id"))
+	var def: Dictionary = Catalog.get_building(bid) if Catalog != null else {}
+	return {"kind": "building", "id": bid, "name": str(def.get("name", bid.capitalize())), "detail": "Building", "pos": best.global_position}
+
+## Lowest height the camera may have at (x, z) to stay above nearby roofs.
+func clearance_height(x: float, z: float) -> float:
+	var need := -INF
+	for v in _clear_volumes:
+		var outside := Vector2(x - v.x, z - v.y).length() - v.z
+		if outside < CLEAR_RAMP:
+			var ground := _terrain_ground_height(v.x, v.y)
+			var rise := smoothstep(CLEAR_RAMP, 0.0, outside)
+			need = maxf(need, lerpf(ground, v.w + CLEAR_MARGIN, rise))
+	return need
+
+func _add_clear_volume(visual: Node3D, at: Vector3, radius: float = 0.0) -> void:
+	var box := _bounds_of(visual, Transform3D.IDENTITY)
+	if radius <= 0.0:
+		radius = maxf(box.size.x, box.size.z) * 0.5
+	_clear_volumes.append(Vector4(at.x, at.z, radius, at.y + box.end.y))
+
+func _bounds_of(node: Node3D, xf: Transform3D) -> AABB:
+	var box := AABB()
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		box = xf * (node as MeshInstance3D).mesh.get_aabb()
+	for c in node.get_children():
+		if c is Node3D:
+			var sub := _bounds_of(c as Node3D, xf * (c as Node3D).transform)
+			if sub.has_volume():
+				box = box.merge(sub) if box.has_volume() else sub
+	return box
 
 func _ray_to_terrain(screen_pos: Vector2) -> Variant:
 	if _camera == null:
@@ -253,6 +324,7 @@ func _spawn(id: String, pos: Vector3, record: bool, recompute: bool, animate: bo
 	node.set("building_id", id)
 	var visual := _build_building_visual(id)
 	node.add_child(visual)
+	_add_clear_volume(visual, node.position)
 	if animate:
 		visual.scale = Vector3(0.1, 0.1, 0.1)
 		var tw := create_tween()
@@ -373,6 +445,7 @@ func _build_royal_keep_landmark() -> void:
 		_add_part(_keep_root, CS_DIR + "gate.glb", Vector3(0, 0.4, 6.2), Vector3.ZERO, Vector3(5.6, 3.5, 5.6))
 		_add_part(_keep_root, CS_DIR + "flag-banner-long.glb", Vector3(-2.6, 3.0, 6.6), Vector3(0, 90, 0), Vector3(2.3, 2.3, 2.3))
 		_add_part(_keep_root, CS_DIR + "flag-banner-long.glb", Vector3(2.6, 3.0, 6.6), Vector3(0, 90, 0), Vector3(2.3, 2.3, 2.3))
+		_add_clear_volume(_keep_root, _keep_root.position, 8.5)
 		# Decorative starter village cluster around the courtyard
 		var cottages := [Vector3(-17, 0, 12), Vector3(17, 0, 12), Vector3(-19, 0, -9), Vector3(18, 0, -10)]
 		for i in cottages.size():
@@ -381,10 +454,12 @@ func _build_royal_keep_landmark() -> void:
 			v.position = Vector3(cp.x, _terrain_ground_height(cp.x, cp.z) - gy, cp.z)
 			v.rotation_degrees.y = float(i * 65 + 20)
 			_keep_root.add_child(v)
+			_add_clear_volume(v, _keep_root.position + v.position)
 		var wm := _build_building_visual("windmill")
 		wm.position = Vector3(21, _terrain_ground_height(21, 2) - gy, 2)
 		wm.rotation_degrees.y = -35.0
 		_keep_root.add_child(wm)
+		_add_clear_volume(wm, _keep_root.position + wm.position)
 		var fm := _build_building_visual("farm")
 		fm.position = Vector3(22, _terrain_ground_height(22, 18) - gy, 18)
 		_keep_root.add_child(fm)
@@ -395,6 +470,7 @@ func _build_royal_keep_landmark() -> void:
 	else:
 		_add_box(_keep_root, Vector3(10, 9, 10), Vector3(0, 4.5, 0), Color(0.68, 0.65, 0.60), "keep_stone")
 		_add_cyl(_keep_root, 0.0, 7.2, 5.0, Vector3(0, 11.5, 0), Color(0.45, 0.20, 0.18), "keep_roof", 4)
+		_add_clear_volume(_keep_root, _keep_root.position, 8.5)
 
 func _build_building_visual(id: String) -> Node3D:
 	var root := Node3D.new()

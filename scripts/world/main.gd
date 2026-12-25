@@ -1,5 +1,7 @@
 extends Node3D
 
+const CameraController := preload("res://scripts/world/camera_controller.gd")
+
 var _camera: Camera3D
 var _sun: DirectionalLight3D
 var _hemi: DirectionalLight3D
@@ -17,6 +19,7 @@ var _has_built_world := false
 var _start_screen: CanvasLayer
 var _debug_overlay: CanvasLayer
 var _tutorial: CanvasLayer
+var _tutorial_hidden := false  # photo mode hid it and must bring it back
 var _accessibility_ui: CanvasLayer
 var _loading_cover: CanvasLayer
 var _weather_tween: Tween
@@ -51,6 +54,8 @@ func _build_hud_and_overlays() -> void:
 		_build_hud()
 	if _hud != null and _drawer != null and _hud.has_method("set_drawer"):
 		_hud.call("set_drawer", _drawer)
+	if get_node_or_null("CameraDock") == null:
+		_build_camera_ui()
 	if get_node_or_null("DebugOverlay") == null:
 		_build_debug_overlay()
 	if get_node_or_null("Tutorial") == null:
@@ -368,6 +373,33 @@ func _build_hud() -> void:
 	hud.set_meta("build_mgr", _build_mgr)
 	add_child(hud)
 	_hud = hud
+
+func _build_camera_ui() -> void:
+	var pnl := CanvasLayer.new()
+	pnl.name = "CameraControls"
+	pnl.layer = 55
+	pnl.set_script(load("res://scripts/ui/camera_settings_panel.gd"))
+	add_child(pnl)
+	var dock := CanvasLayer.new()
+	dock.name = "CameraDock"
+	dock.set_script(load("res://scripts/ui/camera_dock.gd"))
+	add_child(dock)
+	dock.call("setup", _camera, _build_mgr, _npc_mgr)
+	_camera.connect("mode_changed", _on_camera_mode_changed)
+
+## Photo mode shows only the world.
+func _on_camera_mode_changed(mode: int) -> void:
+	var photo := mode == CameraController.Mode.PHOTO
+	if _hud != null:
+		_hud.visible = not photo
+	if _tutorial == null:
+		return
+	if photo:
+		_tutorial_hidden = _tutorial.visible
+		_tutorial.visible = false
+	elif _tutorial_hidden:
+		_tutorial_hidden = false
+		_tutorial.visible = true
 
 func _build_graphics_settings() -> void:
 	var pnl := CanvasLayer.new()
