@@ -49,13 +49,22 @@ git push -u origin main
 
 Then open the **Actions** tab → run the workflow → grab the APK from the run page.
 
-## Running the CE test (headless, anywhere Godot 4.7.2 exists)
+## Running tests (headless, anywhere Godot 4.7.2 exists)
+
+`tools/run_tests.sh` runs every suite in parallel, each with a private `user://`.
+A single suite: `tools/run_tests.sh test_save`, or directly:
 
 ```bash
 godot --headless --path . --script res://scripts/tests/smoke_test.gd
 ```
 
-Camera and input tests run the same way: `test_camera.gd` and `test_input_scene.gd` in `scripts/tests/`.
+## Settings and saves
+
+- **Graphics & Performance** (GFX button): 20 settings, six presets (Potato to Max),
+  auto-detect and a 3 s benchmark. Settings not yet used name the track that will.
+  A renderer change applies after a restart.
+- **Saves** are gzip-compressed JSON `.kingdom` files. Older `.json` saves still load
+  and are left in place; import accepts both formats.
 
 ## Controls
 

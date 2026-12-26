@@ -37,3 +37,22 @@ Spec: `../specs/2026-12-25-grand-upgrade-design.md` §8 (Track 2), §9, §6.4.
 - Thermal guard is frame-rate based: Godot exposes no Android thermal API.
 - Table value "On" for Thermal Auto-Guard = `aggressive`.
 - The influence grid is not serialized; it is rebuilt after `Game.state_restored`.
+
+## Outcome and deviations
+
+All seven tasks done; nine headless suites pass. No APK build or CI run.
+
+Fixed along the way: 4× MSAA was applied as 8×; three nodes connected one-argument
+handlers to the two-argument `graphics_changed`; the release CI job did not install
+the Android build template; DebugOverlay permanently forced Potato on slow frames.
+
+Deviations from the spec:
+- Upgraded players keep renderer `auto`, even on Potato. New installs follow the preset.
+- The governor's frame goal is what the cap can reach with VSync (40 on 60 Hz is judged as 30).
+- Headless export bakes no shaders (pack size identical with the option on or off), so
+  ShaderBaker only takes effect when exporting with a Mobile-renderer editor.
+- No GUT; `tools/run_tests.sh` instead. The SoA stores, asset registry and Jolt bridge
+  are scaffolds that no gameplay reads yet.
+
+Not verified: any Android device (frame rate, DebugOverlay numbers, renderer switch,
+Jolt, thermal behaviour) and the edited CI workflow (parsed, never run).

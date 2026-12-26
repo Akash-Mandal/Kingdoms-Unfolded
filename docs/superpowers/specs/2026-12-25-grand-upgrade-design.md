@@ -1,6 +1,6 @@
 # Kingdoms Unfolded — Grand Upgrade Master Design
 
-> **Status:** In progress. Track 1 implemented ([plan](../plans/2026-12-25-track-01-touch-camera.md)), awaiting user sign-off; Tracks 2–12 not started  
+> **Status:** In progress. Track 1 accepted ([plan](../plans/2026-12-25-track-01-touch-camera.md)); Track 2 implemented ([plan](../plans/2026-12-26-track-02-engine-foundation.md)), awaiting user sign-off; Tracks 3–12 not started  
 > **Date:** 2026-12-25  
 > **Approach:** Pure Godot 4.7.2 + Built-in Jolt Physics 3D + Data-Oriented GDScript + Grounded Semi-Realistic Medieval PBR Ecosystem (Approach 1)  
 > **Supersedes (for upgrade scope):** Upgrades beyond v1.1.0 described in [docs/GRAND_PLAN.md](../../GRAND_PLAN.md) (keeps historical ADR/CI context valid).
