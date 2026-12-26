@@ -1,7 +1,7 @@
 extends SceneTree
 ## The generated world in the running main scene. Headless-safe.
 
-const SECTIONS := 6
+const SECTIONS := 7
 var _fails := 0
 var _sections := 0
 var _main: Node
@@ -30,13 +30,14 @@ func _run() -> void:
 	_check_buildable()
 	_check_drawn()
 	_check_vegetation()
+	await _check_surface()
 	await _check_legacy_save()
 	_expect(_sections == SECTIONS, "every section ran to the end (%d of %d)" % [_sections, SECTIONS])
 	if _fails > 0:
 		printerr("FAILED: %d terrain scene checks" % _fails)
 		quit(1)
 		return
-	print("OK: terrain scene (new kingdom, collision, building rules, meshes, vegetation, legacy save)")
+	print("OK: terrain scene (new kingdom, collision, building rules, meshes, vegetation, surface, legacy save)")
 	quit(0)
 
 func _check_new_kingdom() -> void:
@@ -44,6 +45,7 @@ func _check_new_kingdom() -> void:
 	await process_frame
 	_expect(_game.terrain_version == 2, "new kingdoms use the island generator")
 	_expect(_terrain.half_extent() == 640.0, "large is 1280 m, got %s" % _terrain.half_extent())
+	_expect(_game.season() != "winter" and _terrain.terrain_material.get_shader_parameter("snow_amount") == 0.0, "a spring founding has no winter snow")
 	_expect(_terrain.world.rivers.size() >= 2, "has rivers")
 	var cam: Camera3D = _main.get_node("MainCamera")
 	_expect(cam.get("world_limit") > 400.0, "camera can cross the bigger island")
@@ -104,6 +106,25 @@ func _check_vegetation() -> void:
 	_terrain.clear_vegetation(target, 6.0)
 	for p: Vector3 in _terrain.tree_positions():
 		_expect(Vector2(p.x - target.x, p.z - target.z).length() >= 6.0, "cleared for building")
+	_sections += 1
+
+func _check_surface() -> void:
+	var mat: ShaderMaterial = _terrain.terrain_material
+	for name in ["albedo_layers", "normal_layers"]:
+		var tex: Variant = mat.get_shader_parameter(name)
+		_expect(tex is TextureLayered and (tex as TextureLayered).get_layers() == 9, name + " has 9 layers")
+	# Moisture travels in vertex alpha; the shader picks biomes from it.
+	var chunk: MeshInstance3D = _terrain.get_node("Chunk0_0_0")
+	var colours: PackedColorArray = (chunk.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var wet: float = clampf(_terrain.world.field.moisture[0], -1.0, 1.0)
+	_expect(absf(colours[0].a * 2.0 - 1.0 - wet) < 0.02, "moisture reaches the shader")
+	_terrain.apply_graphics({"terrain_detail": "coarse"})
+	_expect(mat.get_shader_parameter("quality") == 0, "coarse ground is untextured")
+	_terrain.apply_graphics({"terrain_detail": "fine"})
+	_expect(mat.get_shader_parameter("quality") == 2, "fine ground has normals")
+	_main.get_node("Weather").emit_signal("weather_changed", "rain")
+	await create_timer(0.6).timeout
+	_expect(float(mat.get_shader_parameter("wetness")) > 0.02, "rain wets the ground")
 	_sections += 1
 
 func _check_legacy_save() -> void:

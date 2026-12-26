@@ -266,11 +266,15 @@ static func _carve(world: World, m: int, path: PackedInt32Array, filled: PackedF
 		points.append(Vector3(at.x, y, at.y))
 		widths.append(clampf(4.0 + sqrt(flow[cell]) * 0.28, 4.0, 15.0))
 	_meander(points, widths)
+	# Each vertex follows the nearest stretch of river only, so the banks come
+	# out as one smooth contour however the course bends.
+	var nearest: Dictionary = {} # vertex -> Vector3(distance past the bank, surface, bed depth)
+	const REACH := 9.0
 	for k in points.size() - 1:
 		var a := Vector2(points[k].x, points[k].z)
 		var b := Vector2(points[k + 1].x, points[k + 1].z)
-		var inner: float = maxf(widths[k] * 0.5, 4.2)
-		var outer: float = inner + 7.0
+		var half_width: float = maxf(widths[k] * 0.5, 4.2)
+		var outer: float = half_width + REACH
 		var x0: int = maxi(0, int((minf(a.x, b.x) - outer + f.half) / f.spacing))
 		var x1: int = mini(f.size - 1, int((maxf(a.x, b.x) + outer + f.half) / f.spacing) + 1)
 		var z0: int = maxi(0, int((minf(a.y, b.y) - outer + f.half) / f.spacing))
@@ -279,22 +283,26 @@ static func _carve(world: World, m: int, path: PackedInt32Array, filled: PackedF
 			for x in range(x0, x1 + 1):
 				var p: Vector2 = f.vertex_position(x, z)
 				var along: float = clampf((p - a).dot(b - a) / maxf((b - a).length_squared(), 0.001), 0.0, 1.0)
-				var away: float = p.distance_to(a.lerp(b, along))
-				if away >= outer:
-					continue
-				var surface: float = lerpf(points[k].y, points[k + 1].y, along)
-				var bed: float = surface - (1.1 + widths[k] * 0.09)
+				var past: float = p.distance_to(a.lerp(b, along)) - half_width
 				var i: int = z * f.size + x
-				if away <= inner:
-					f.heights[i] = minf(f.heights[i], bed)
-					f.water[i] = maxf(f.water[i], surface)
-					f.moisture[i] = maxf(f.moisture[i], 0.55)
-				else:
-					var up := smoothstep(inner, outer, away)
-					f.heights[i] = minf(f.heights[i], lerpf(surface + 0.15, f.heights[i], up))
-					f.moisture[i] = maxf(f.moisture[i], 0.5 * (1.0 - up))
+				if past < REACH and (not nearest.has(i) or past < (nearest[i] as Vector3).x):
+					nearest[i] = Vector3(past, lerpf(points[k].y, points[k + 1].y, along), 1.1 + widths[k] * 0.09)
 		if points[k].y - points[k + 1].y > 2.6:
 			world.waterfalls.append(points[k].lerp(points[k + 1], 0.5))
+	for i: int in nearest:
+		var past: float = nearest[i].x
+		var surface: float = nearest[i].y
+		var natural: float = f.heights[i]
+		var profile: float = surface + maxf(past * 0.5, -nearest[i].z)
+		f.moisture[i] = maxf(f.moisture[i], 0.55 * (1.0 - smoothstep(0.0, REACH, past)))
+		if past <= 0.0:
+			f.heights[i] = minf(natural, profile)
+			f.water[i] = maxf(f.water[i], surface)
+			continue
+		# Leave the sea and other rivers' beds alone.
+		if natural < surface and (f.water[i] > HeightField.NO_WATER or surface < HeightField.SEA_Y + 0.3):
+			continue
+		f.heights[i] = lerpf(profile, maxf(natural, surface + 0.2), smoothstep(0.0, REACH, past))
 	world.rivers.append({"points": points, "widths": widths})
 
 ## Bends a course and rounds its corners. The offset depends only on position,
@@ -354,6 +362,7 @@ static func _fill_lake(world: World, m: int, members: PackedInt32Array, filled: 
 	var level: float = filled[members[0]]
 	for cell in members:
 		level = minf(level, filled[cell])
+	level -= 0.35 # Level with the rivers running through it.
 	var queue := PackedInt32Array()
 	var wet: Dictionary = {}
 	for cell in members:
@@ -375,7 +384,9 @@ static func _fill_lake(world: World, m: int, members: PackedInt32Array, filled: 
 					and f.heights[next] > HeightField.SEA_Y \
 					# Ground past the spill point was flooded from a lower level:
 					# it drains away and does not belong to this basin.
-					and filled[roundi(float(next / f.size) / COARSE) * m + roundi(float(next % f.size) / COARSE)] >= level - 0.05 \
+					and filled[roundi(float(next / f.size) / COARSE) * m + roundi(float(next % f.size) / COARSE)] >= level + 0.3 \
+					# Nor does the river leaving the lake, once it drops away.
+					and (f.water[next] <= HeightField.NO_WATER or f.water[next] >= level - 0.2) \
 					and f.vertex_position(next % f.size, next / f.size).length() > 80.0:
 				wet[next] = true
 				queue.append(next)

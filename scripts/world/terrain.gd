@@ -13,6 +13,8 @@ const SEA_REACH := 3200.0
 const CAPITAL_CLEAR := 34.0
 ## near step, far step, distance where the far mesh takes over.
 const DETAIL := {"coarse": [2, 8, 240.0], "medium": [1, 4, 260.0], "fine": [1, 4, 420.0], "ultra": [1, 2, 700.0]}
+## Ground shader tiers: 0 vertex colours, 1 textures, 2 normals and cliffs too.
+const SHADER_QUALITY := {"coarse": 0, "medium": 1, "fine": 2, "ultra": 2}
 ## Chance that a random point of each surface grows a tree.
 const TREE_CHANCE := {"forest": 1.0, "loam": 0.22, "grass": 0.1, "steppe": 0.025}
 const TREE_MODELS := [
@@ -20,6 +22,8 @@ const TREE_MODELS := [
 	"res://assets/models/kenney_fantasy_town/tree-high.glb",
 	"res://assets/models/kenney_castle/tree-large.glb",
 ]
+## Pine to olive: brings the kit's turquoise foliage back to natural greens.
+const TREE_TINT := [Color(0.55, 0.62, 0.42), Color(1.0, 0.74, 0.36)]
 const ROCK_MODEL := "res://assets/models/kenney_castle/rocks-large.glb"
 
 var world_seed := 0
@@ -39,6 +43,7 @@ var _plant_root: Node3D
 var _collision_body: StaticBody3D
 ## {node: MultiMeshInstance3D, at: PackedVector3Array, tree: bool}
 var _plants: Array[Dictionary] = []
+var _wet_tween: Tween
 var _cleared: Array[Vector3] = [] # x, z, radius
 
 func _ready() -> void:
@@ -75,15 +80,38 @@ func build_terrain() -> void:
 		# The environment rig tweens these, which needs them set.
 		terrain_material.set_shader_parameter("snow_amount", 0.0)
 		terrain_material.set_shader_parameter("season_tint", Color(1, 1, 1))
+		terrain_material.set_shader_parameter("wetness", 0.0)
+		terrain_material.set_shader_parameter("albedo_layers", load("res://assets/textures/terrain/albedo.jpg"))
+		terrain_material.set_shader_parameter("normal_layers", load("res://assets/textures/terrain/normal_rough.jpg"))
+		terrain_material.set_shader_parameter("macro_noise", _macro_noise())
 		water_material = ShaderMaterial.new()
 		water_material.shader = load("res://shaders/water.gdshader")
-	terrain_material.set_shader_parameter("snow_max_height", world.field.snow_line)
+	terrain_material.set_shader_parameter("snow_line", world.field.snow_line)
 	_build_ground()
 	_build_water()
 	_build_collision()
 	_build_plants()
 	_apply_view()
 	world_built.emit()
+
+## Large, soft variation that hides the repeat of the ground textures.
+func _macro_noise() -> ImageTexture:
+	var noise := FastNoiseLite.new()
+	noise.seed = 5
+	noise.frequency = 0.02
+	noise.fractal_octaves = 4
+	var image := noise.get_seamless_image(128, 128)
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
+
+## Rain soaks the ground quickly; it dries slowly.
+func set_weather(state: String) -> void:
+	var wet: float = {"rain": 1.0, "storm": 1.0, "snow": 0.25, "fog": 0.3}.get(state, 0.0)
+	if _wet_tween != null:
+		_wet_tween.kill()
+	_wet_tween = create_tween()
+	var now: float = terrain_material.get_shader_parameter("wetness")
+	_wet_tween.tween_property(terrain_material, "shader_parameter/wetness", wet, 4.0 if wet > now else 14.0)
 
 # ───────── Queries ─────────
 
@@ -192,6 +220,7 @@ func _build_collision() -> void:
 
 func _apply_view() -> void:
 	var cast := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	terrain_material.set_shader_parameter("quality", SHADER_QUALITY[_detail])
 	for c in _chunks:
 		c.cast_shadow = cast
 	for p in _plants:
@@ -221,6 +250,9 @@ func _build_plants() -> void:
 		_scatter(rng, models, roundi(TREE_COUNT * area), true)
 	var rock := _mesh_of(ROCK_MODEL)
 	if not rock.is_empty():
+		if rock["mat"] is BaseMaterial3D:
+			rock["mat"] = (rock["mat"] as BaseMaterial3D).duplicate()
+			rock["mat"].albedo_color = Color(0.74, 0.66, 0.54) # The kit's rocks are blue.
 		_scatter(rng, [rock], roundi(70 * area), false)
 	for c in _cleared:
 		_hide_plants(c)
@@ -259,6 +291,7 @@ func _scatter(rng: RandomNumberGenerator, models: Array[Dictionary], count: int,
 		var origin := Vector3((key.x + 0.5) * TREE_CHUNK, 0.0, (key.y + 0.5) * TREE_CHUNK)
 		var multi := MultiMesh.new()
 		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.use_colors = trees
 		multi.mesh = models[key.z]["mesh"]
 		multi.instance_count = list.size()
 		var at := PackedVector3Array()
@@ -267,13 +300,23 @@ func _scatter(rng: RandomNumberGenerator, models: Array[Dictionary], count: int,
 			at.append(t.origin)
 			t.origin -= origin
 			multi.set_instance_transform(i, t)
+			if trees:
+				multi.set_instance_color(i, TREE_TINT[0].lerp(TREE_TINT[1], rng.randf()) * rng.randf_range(0.85, 1.1))
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = multi
 		node.position = origin
 		if models[key.z]["mat"] != null:
-			node.material_override = models[key.z]["mat"]
+			node.material_override = _tinted(models[key.z]["mat"]) if trees else models[key.z]["mat"]
 		_plant_root.add_child(node)
 		_plants.append({"node": node, "at": at, "tree": trees, "gone": {}})
+
+## The kit's turquoise foliage, multiplied by each tree's own colour.
+func _tinted(mat: Material) -> Material:
+	if not mat is BaseMaterial3D:
+		return mat
+	var copy: BaseMaterial3D = mat.duplicate()
+	copy.vertex_color_use_as_albedo = true
+	return copy
 
 func _mesh_of(path: String) -> Dictionary:
 	if not ResourceLoader.exists(path):

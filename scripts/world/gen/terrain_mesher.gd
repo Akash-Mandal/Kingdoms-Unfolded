@@ -4,7 +4,7 @@ extends RefCounted
 
 const HeightField := preload("res://scripts/world/gen/height_field.gd")
 const SKIRT := 7.0
-## Ground colour per HeightField.SURFACES entry ("water" is the bed below it).
+## Untextured ground colour (the Coarse setting) per HeightField.SURFACES entry ("water" is the bed below it).
 const TINT := [
 	Color(0.36, 0.33, 0.24), Color(0.55, 0.47, 0.32), Color(0.79, 0.71, 0.49), Color(0.38, 0.55, 0.24),
 	Color(0.19, 0.36, 0.16), Color(0.33, 0.45, 0.19), Color(0.62, 0.58, 0.34), Color(0.45, 0.42, 0.38),
@@ -66,7 +66,9 @@ static func _colour(field: HeightField, x: int, z: int, at: Vector2) -> Color:
 	var colour: Color = TINT[field.surface(at.x, at.y)]
 	# A little patchiness so large fields do not read as flat paint.
 	var grain: float = sin(at.x * 0.137 + sin(at.y * 0.051) * 3.0) * sin(at.y * 0.119 + sin(at.x * 0.043) * 2.0)
-	return colour * (1.0 + grain * 0.07)
+	colour *= 1.0 + grain * 0.07
+	colour.a = clampf(field.moisture[z * field.size + x], -1.0, 1.0) * 0.5 + 0.5
+	return colour
 
 static func _axis(from: int, to: int, step: int) -> PackedInt32Array:
 	var out := PackedInt32Array(range(from, to, step))

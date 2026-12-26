@@ -133,7 +133,16 @@ func _on_hour(hour: float) -> void:
 	tw.tween_property(_env, "fog_density", (0.00028 + (1.0 - day_f) * 0.00022) * _fog_mult, 0.9)
 	if not _glow_base and _env != null:
 		_env.glow_enabled = false
+## Shows the current season at once, for a kingdom that was just started or loaded.
+func sync_season() -> void:
+	_on_month()
+	for tw: Tween in [_snow_tween, _month_tween]:
+		if tw != null and tw.is_valid():
+			tw.custom_step(10.0)
+			tw.kill()
+
 var _month_tween: Tween = null
+var _snow_tween: Tween = null
 func _on_month() -> void:
 	if _terrain_mat == null:
 		return
@@ -147,11 +156,13 @@ func _on_month() -> void:
 			_base_tint = Color(1.05, 1.02, 0.92)
 		"autumn":
 			_base_tint = Color(1.0, 0.92, 0.78)
-	var snow_t := 0.32 if s == "winter" else 0.0
+	var snow_t := 0.85 if s == "winter" else 0.0
 	var cur_snow: float = float(_terrain_mat.get_shader_parameter("snow_amount") if _terrain_mat.get_shader_parameter("snow_amount") != null else 0.0)
+	if _snow_tween != null and _snow_tween.is_valid():
+		_snow_tween.kill()
 	if absf(cur_snow - snow_t) > 0.01:
-		var tws := create_tween()
-		tws.tween_property(_terrain_mat, "shader_parameter/snow_amount", snow_t, 1.2)
+		_snow_tween = create_tween()
+		_snow_tween.tween_property(_terrain_mat, "shader_parameter/snow_amount", snow_t, 1.2)
 	else:
 		_terrain_mat.set_shader_parameter("snow_amount", snow_t)
 	var final_tint: Color = Color(clampf(_base_tint.r * _tech_tint.r,0.8,1.2), clampf(_base_tint.g * _tech_tint.g,0.8,1.2), clampf(_base_tint.b * _tech_tint.b,0.8,1.2))

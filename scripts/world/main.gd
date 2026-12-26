@@ -237,6 +237,8 @@ func _sync_world() -> void:
 		_terrain.set("territory", wanted[1])
 		_terrain.set("version", wanted[2])
 		_terrain.call("build_terrain")
+	if _rig != null:
+		_rig.call("sync_season")
 	if _camera != null and _camera.has_method("set_world_extent"):
 		_camera.call("set_world_extent", _terrain.call("half_extent"))
 
@@ -328,6 +330,8 @@ func _build_weather_guarded() -> void:
 	_weather = w
 	if _env != null:
 		w.connect("weather_changed", func(state: String) -> void:
+			if _terrain != null:
+				_terrain.call("set_weather", state)
 			var target := 0.00032
 			if state == "fog": target = 0.00072
 			elif state == "rain" or state == "snow": target = 0.00048
