@@ -83,7 +83,7 @@ func _check_v6() -> void:
 	_expect(_game.save_to_file(path), "save")
 	_expect(_gzipped(path), "gzipped")
 	var data: Dictionary = _codec.read(path)
-	_expect(int(data["meta"]["version"]) == 6 and int(data["meta"]["terrain_version"]) == 1, "v6 meta")
+	_expect(int(data["meta"]["version"]) == 6 and int(data["meta"]["terrain_version"]) == 2, "v6 meta")
 	var restored := [0]
 	var count := func() -> void: restored[0] += 1
 	_game.state_restored.connect(count)

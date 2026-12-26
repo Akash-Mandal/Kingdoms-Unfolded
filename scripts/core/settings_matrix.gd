@@ -16,7 +16,7 @@ const OPTIONS := [
 	{"key": "aa", "label": "Anti-Aliasing", "track": 0, "values": ["off", "fxaa", "msaa2", "msaa4"], "labels": ["Off", "FXAA", "MSAA 2×", "MSAA 4×"]},
 	{"key": "texture_quality", "label": "Texture Quality", "track": 5, "values": ["quarter", "half", "half_normal", "full_1k", "full_2k", "full_2k_hd"], "labels": ["Quarter", "Half", "Half + Normals", "Full 1K", "Full 2K", "Full 2K+"]},
 	{"key": "shadows", "label": "Shadows", "track": 0, "values": ["off", "hard1024", "soft2048", "soft4096", "pcss4096"], "labels": ["Off", "Hard 1024", "Soft 2048", "Soft 4096", "Soft 4096 PCSS"]},
-	{"key": "terrain_detail", "label": "Terrain Detail", "track": 3, "values": ["coarse", "medium", "fine", "ultra"], "labels": ["Coarse", "Medium", "Fine", "Ultra"]},
+	{"key": "terrain_detail", "label": "Terrain Detail", "track": 0, "values": ["coarse", "medium", "fine", "ultra"], "labels": ["Coarse", "Medium", "Fine", "Ultra"]},
 	{"key": "water", "label": "Water", "track": 4, "values": ["flat", "simple", "foam_depth", "full"], "labels": ["Flat", "Simple", "Foam + Depth", "Full"]},
 	{"key": "sky", "label": "Sky & Clouds", "track": 4, "values": ["gradient", "soft2d", "layered", "layered_shadows", "parallax_shadows"], "labels": ["Gradient", "Soft 2D", "Layered", "Layered + Shadows", "Parallax + Shadows"]},
 	{"key": "flora_density", "label": "Flora Density", "track": 0, "values": [0.15, 0.4, 0.7, 1.0, 1.25, 1.5], "labels": ["15%", "40%", "70%", "100%", "125%", "150%"]},

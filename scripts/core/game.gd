@@ -69,7 +69,7 @@ var _miserable_streak: int = 0
 var scenario_start_turn: int = 0
 var story_flags: Dictionary = {}
 ## Heightmap generator the kingdom was founded on. 1 is the original.
-var terrain_version := 1
+var terrain_version := 2
 ## A save was applied; derived grids and views must rebuild.
 signal state_restored
 
@@ -113,7 +113,7 @@ func reset() -> void:
 	game_over_result = {}
 	_miserable_streak = 0
 	scenario_start_turn = 0
-	terrain_version = 1
+	terrain_version = 2
 	events.clear()
 	placed_buildings.clear()
 	resources.clear()

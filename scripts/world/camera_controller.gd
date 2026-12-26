@@ -22,7 +22,7 @@ signal placement_aborted
 enum Mode { FREE_RTS, OBSERVE_RIVAL, FOLLOW_SELECTED, PHOTO }
 
 const MIN_DIST := 14.0
-const MAX_DIST := 200.0
+const MAX_DIST := 320.0
 const MIN_PITCH := 0.22
 const MAX_PITCH := 1.28
 const PHOTO_MIN_DIST := 6.0
@@ -81,6 +81,8 @@ var _needs_reseat := false
 
 var _follow_provider := Callable()
 var _bounds_center := Vector3.ZERO
+## How far the view may pan; follows the size of the island.
+var world_limit := WORLD_LIMIT
 var _bounds_half := WORLD_LIMIT
 
 var _terrain: Node
@@ -119,6 +121,11 @@ func apply_graphics(cfg: Dictionary) -> void:
 	far = float(cfg.get("camera_far", 640.0))
 
 # ───────── Public API ─────────
+
+func set_world_extent(half: float) -> void:
+	world_limit = maxf(WORLD_LIMIT, half * 0.75)
+	_bounds_center = Vector3.ZERO
+	_bounds_half = world_limit
 
 func focus_on(pos: Vector3, dist: float = -1.0) -> void:
 	if mode == Mode.FOLLOW_SELECTED:
@@ -532,7 +539,7 @@ func _set_mode(next: Mode) -> void:
 	mode = next
 	if had == Mode.OBSERVE_RIVAL:
 		_bounds_center = Vector3.ZERO
-		_bounds_half = WORLD_LIMIT
+		_bounds_half = world_limit
 		_target_goal = _clamp_to_bounds(_target_goal)
 	if had == Mode.PHOTO:
 		cinematic_drift = false

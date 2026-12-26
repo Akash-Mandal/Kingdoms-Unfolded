@@ -233,7 +233,7 @@ static func _trace(m: int, ground: PackedFloat32Array, filled: PackedFloat32Arra
 			var cell := i
 			while cell >= 0:
 				path.append(cell)
-				if ground[cell] <= HeightField.SEA_Y:
+				if ground[cell] <= HeightField.SEA_Y and filled[cell] <= HeightField.SEA_Y + 0.5:
 					break
 				cell = parent[cell]
 			sources.append(path)
@@ -265,7 +265,7 @@ static func _carve(world: World, m: int, path: PackedInt32Array, filled: PackedF
 		var y: float = maxf(HeightField.SEA_Y, filled[cell] - 0.35)
 		points.append(Vector3(at.x, y, at.y))
 		widths.append(clampf(4.0 + sqrt(flow[cell]) * 0.28, 4.0, 15.0))
-	_meander(world, points, widths)
+	_meander(points, widths)
 	for k in points.size() - 1:
 		var a := Vector2(points[k].x, points[k].z)
 		var b := Vector2(points[k + 1].x, points[k + 1].z)
@@ -297,14 +297,14 @@ static func _carve(world: World, m: int, path: PackedInt32Array, filled: PackedF
 			world.waterfalls.append(points[k].lerp(points[k + 1], 0.5))
 	world.rivers.append({"points": points, "widths": widths})
 
-## Bends a course sideways and rounds its corners. Heights are only ever
+## Bends a course and rounds its corners. The offset depends only on position,
+## so a tributary still meets the river it joins. Heights are only ever
 ## averaged, so the water still never climbs.
-static func _meander(world: World, points: PackedVector3Array, widths: PackedFloat32Array) -> void:
-	var wander := _noise(int(points[0].x * 7.0 + points[0].z), 1.0 / 46.0, 2)
-	for k in range(1, points.size() - 1):
-		var along := Vector2(points[k + 1].x - points[k - 1].x, points[k + 1].z - points[k - 1].z)
-		var side: Vector2 = along.orthogonal().normalized() * wander.get_noise_2d(points[k].x, points[k].z) * 11.0
-		points[k] += Vector3(side.x, 0.0, side.y)
+static func _meander(points: PackedVector3Array, widths: PackedFloat32Array) -> void:
+	var wander := _noise(8713, 1.0 / 46.0, 2)
+	for k in points.size():
+		var p := points[k]
+		points[k] += Vector3(wander.get_noise_2d(p.x, p.z), 0.0, wander.get_noise_2d(p.z + 311.0, p.x)) * 10.0
 	for _round in 2:
 		var smooth := PackedVector3Array([points[0]])
 		var smooth_w := PackedFloat32Array([widths[0]])

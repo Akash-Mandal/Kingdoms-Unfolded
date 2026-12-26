@@ -198,11 +198,8 @@ func _show_start_screen() -> void:
 	_start_screen = screen
 
 func _on_start_requested(cfg: Dictionary) -> void:
-	var old_seed := int(Game.settings.get("world_seed", 0))
 	Game.apply_start_config(cfg)
-	if _terrain != null and int(cfg.get("world_seed", old_seed)) != old_seed:
-		_terrain.set("world_seed", int(Game.settings.world_seed))
-		_terrain.call("build_terrain")
+	_sync_world()
 	if _camera != null and "auto_orbit" in _camera:
 		_camera.set("auto_orbit", false)
 		if _camera.has_method("focus_on"):
@@ -220,9 +217,7 @@ func _on_continue_requested() -> void:
 	if not Game.load_from_file():
 		_show_fatal_error("Save file could not be loaded.")
 		return
-	if _terrain != null:
-		_terrain.set("world_seed", int(Game.settings.world_seed))
-		_terrain.call("build_terrain")
+	_sync_world()
 	if _build_mgr != null and _build_mgr.has_method("_restore_saved"):
 		_build_mgr.call("_restore_saved")
 	if _camera != null and "auto_orbit" in _camera:
@@ -231,6 +226,19 @@ func _on_continue_requested() -> void:
 	if _start_screen != null:
 		_start_screen.queue_free()
 		_start_screen = null
+
+## Regenerates the land when the kingdom's seed, size or generator differ.
+func _sync_world() -> void:
+	if _terrain == null:
+		return
+	var wanted := [int(Game.settings.world_seed), str(Game.settings.territory_size), Game.terrain_version]
+	if wanted != [_terrain.get("world_seed"), _terrain.get("territory"), _terrain.get("version")]:
+		_terrain.set("world_seed", wanted[0])
+		_terrain.set("territory", wanted[1])
+		_terrain.set("version", wanted[2])
+		_terrain.call("build_terrain")
+	if _camera != null and _camera.has_method("set_world_extent"):
+		_camera.call("set_world_extent", _terrain.call("half_extent"))
 
 func _build_environment() -> void:
 	_env = Environment.new()
@@ -288,9 +296,13 @@ func _build_terrain_sync() -> void:
 	var terrain := Node3D.new()
 	terrain.name = "TerrainSource"
 	terrain.set_script(load("res://scripts/world/terrain.gd"))
-	terrain.set("world_seed", int(Game.settings.get("world_seed", 42077)))
+	terrain.set("world_seed", int(Game.settings.get("world_seed", 0)))
+	terrain.set("territory", str(Game.settings.get("territory_size", "medium")))
+	terrain.set("version", Game.terrain_version)
 	add_child(terrain)
 	_terrain = terrain
+	if _camera != null and _camera.has_method("set_world_extent"):
+		_camera.call("set_world_extent", terrain.call("half_extent"))
 
 func _build_rig_guarded() -> void:
 	if get_node_or_null("EnvironmentRig") != null:

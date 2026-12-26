@@ -130,8 +130,8 @@ func _place_at(screen_pos: Vector2) -> void:
 		place_failed.emit("Aim at open terrain to place")
 		return
 	var wp: Vector3 = world_pos as Vector3
-	if wp.y < 0.85:
-		place_failed.emit("Cannot build in water")
+	if not _on_buildable_ground(wp):
+		place_failed.emit("Cannot build on water or steep ground")
 	elif not can_afford(selected_id):
 		place_failed.emit("Not enough resources")
 	elif not _has_space(wp):
@@ -227,7 +227,8 @@ func _ray_to_terrain(screen_pos: Vector2) -> Variant:
 	if hit2 == null:
 		return null
 	var hp: Vector3 = hit2 as Vector3
-	if hp.distance_to(from) > 1800.0 or absf(hp.x) > 260.0 or absf(hp.z) > 260.0:
+	var reach: float = _terrain.call("half_extent") if _terrain != null and _terrain.has_method("half_extent") else 260.0
+	if hp.distance_to(from) > 1800.0 or absf(hp.x) > reach or absf(hp.z) > reach:
 		return null
 	hp.y = _terrain_ground_height(hp.x, hp.z)
 	return hp
@@ -269,11 +270,16 @@ func _update_ghost(world_pos: Variant) -> void:
 	_ghost_root.visible = true
 	var gy := _terrain_ground_height(wp.x, wp.z)
 	_ghost_root.global_position = Vector3(wp.x, gy, wp.z)
-	var ok := can_afford(selected_id) and _has_space(wp) and wp.y >= 0.85
+	var ok := can_afford(selected_id) and _has_space(wp) and _on_buildable_ground(wp)
 	var mat := _ghost_mat_ok if ok else _ghost_mat_bad
 	_ghost_ring.material_override = mat
 	_ghost_box.material_override = mat
 	ghost_update.emit(wp, ok)
+
+func _on_buildable_ground(pos: Vector3) -> bool:
+	if _terrain != null and is_instance_valid(_terrain) and _terrain.has_method("is_buildable"):
+		return _terrain.call("is_buildable", pos.x, pos.z)
+	return pos.y >= 0.85
 
 func can_afford(id: String) -> bool:
 	if Catalog == null or id.strip_edges() == "":
@@ -297,7 +303,7 @@ func _has_space(pos: Vector3) -> bool:
 	return true
 
 func try_place(id: String, pos: Vector3) -> bool:
-	if not can_afford(id) or not _has_space(pos):
+	if not can_afford(id) or not _has_space(pos) or not _on_buildable_ground(pos):
 		return false
 	var def: Dictionary = Catalog.get_building(id)
 	var cost: Dictionary = def.get("cost", {})
@@ -322,6 +328,8 @@ func _spawn(id: String, pos: Vector3, record: bool, recompute: bool, animate: bo
 	node.position = Vector3(pos.x, h, pos.z)
 	add_child(node)
 	node.set("building_id", id)
+	if _terrain != null and _terrain.has_method("clear_vegetation"):
+		_terrain.call("clear_vegetation", node.position, 6.0)
 	var visual := _build_building_visual(id)
 	node.add_child(visual)
 	_add_clear_volume(visual, node.position)

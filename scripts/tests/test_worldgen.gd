@@ -108,6 +108,18 @@ func _rivers() -> void:
 			var last: Vector3 = pts[pts.size() - 1]
 			_check(w.field.is_water(last.x, last.z), "seed %d: river ends in water" % s)
 			_check(pts[0].y > last.y + 1.0, "river starts higher than it ends")
+		# A river that does not reach a lake or the sea must meet another river.
+		for k in w.rivers.size():
+			var pts: PackedVector3Array = w.rivers[k]["points"]
+			var last: Vector3 = pts[pts.size() - 1]
+			if last.y <= _field.SEA_Y + 0.01:
+				continue
+			var nearest := INF
+			for j in w.rivers.size():
+				if j != k:
+					for q: Vector3 in (w.rivers[j]["points"] as PackedVector3Array):
+						nearest = minf(nearest, Vector2(q.x - last.x, q.z - last.z).length())
+			_check(nearest < 4.0, "seed %d: river %d joins (%.1f m short)" % [s, k, nearest])
 	_sections += 1
 
 func _water() -> void:
