@@ -49,20 +49,6 @@ const RES_META := {
 
 const QUICK_BUILD := ["house", "farm", "mill", "bakery", "market", "barracks"]
 
-func _safe_insets() -> Dictionary:
-	var t := 0
-	var b := 0
-	var l := 0
-	var r := 0
-	if OS.has_feature("mobile") or DisplayServer.get_name() == "Android":
-		var sa: Rect2i = DisplayServer.get_display_safe_area()
-		var vp: Vector2i = DisplayServer.window_get_size()
-		if sa.position.y > 0: t = mini(sa.position.y, 48)
-		if sa.size.y < vp.y: b = mini(maxi(0, vp.y - (sa.position.y + sa.size.y)), 32)
-		if sa.position.x > 0: l = mini(sa.position.x, 48)
-		if sa.size.x < vp.x: r = mini(maxi(0, vp.x - (sa.position.x + sa.size.x)), 48)
-	return {"top": t, "bottom": b, "left": l, "right": r}
-
 func _haptic(kind: String) -> void:
 	var ac: Node = get_parent().get_node_or_null("Accessibility") if get_parent() != null else null
 	if ac != null and ac.has_method("haptic_for_event"):
@@ -141,7 +127,7 @@ func _open_child_overlay(node_name: String) -> void:
 		_show_toast("%s unavailable" % node_name)
 
 func _build_hud() -> void:
-	var insets := _safe_insets()
+	var insets := UITheme.safe_insets()
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -253,6 +239,7 @@ func _build_hud() -> void:
 	_place_banner.offset_left = -210.0
 	_place_banner.offset_right = 210.0
 	_place_banner.offset_top = 104.0
+	_place_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_place_banner.visible = false
 	_place_banner.add_theme_stylebox_override("panel", UITheme.panel_style(Color(0.08, 0.16, 0.11, 0.94), 12, UITheme.GREEN, 2))
 	var pm := UITheme.margins(12, 6, 12, 6)
@@ -470,7 +457,7 @@ func _select_building(id: String) -> void:
 	else:
 		var def: Dictionary = Catalog.get_building(id) if Catalog != null else {}
 		if _place_banner != null:
-			_place_label.text = "%s %s (%s) — click ground to place" % [str(def.get("icon", "🏠")), str(def.get("name", id)), _cost_tooltip(id)]
+			_place_label.text = "%s %s (%s) · tap or drag to place" % [str(def.get("icon", "🏠")), str(def.get("name", id)), _cost_tooltip(id)]
 			_place_banner.visible = true
 
 func _on_placement_changed(id: String) -> void:

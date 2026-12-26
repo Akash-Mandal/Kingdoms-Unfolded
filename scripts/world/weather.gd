@@ -16,6 +16,15 @@ func _ready() -> void:
 	_roll()
 	_apply_particles()
 
+func apply_graphics(cfg: Dictionary) -> void:
+	var scale: float = float(cfg.get("particle_scale", 1.0))
+	if _rain == null or _snow == null:
+		return
+	# Assigning `amount` restarts the emitter, so only do it on a change.
+	if _rain.amount != roundi(240 * scale):
+		_rain.amount = roundi(240 * scale)
+		_snow.amount = roundi(200 * scale)
+
 func _build_particles() -> void:
 	_rain = CPUParticles3D.new()
 	_rain.name = "RainParticles"

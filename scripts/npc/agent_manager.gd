@@ -43,8 +43,6 @@ func setup(terrain: Node3D, camera: Camera3D) -> void:
 	_rng.seed = int(Game.settings.world_seed) if int(Game.settings.world_seed) != 0 else 12345
 	var gs: Node = get_node_or_null("/root/GraphicsSettings")
 	if gs != null:
-		if gs.has_signal("graphics_changed") and not gs.graphics_changed.is_connected(apply_graphics):
-			gs.graphics_changed.connect(apply_graphics)
 		if gs.has_method("get_config"):
 			apply_graphics(gs.call("get_config") as Dictionary)
 	_build_multimesh_nodes()
@@ -65,7 +63,6 @@ func _build_multimesh_nodes() -> void:
 	_mm_body.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_mm_body.multimesh.use_colors = true
 	_mm_body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_mm_body.visibility_range_end = 140.0
 	var cap := CapsuleMesh.new()
 	cap.radius = 0.28
 	cap.height = 1.45
@@ -81,7 +78,6 @@ func _build_multimesh_nodes() -> void:
 	_mm_head.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_mm_head.multimesh.use_colors = true
 	_mm_head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_mm_head.visibility_range_end = 140.0
 	var sph := SphereMesh.new()
 	sph.radius = 0.28
 	sph.height = 0.56
@@ -97,7 +93,6 @@ func _build_multimesh_nodes() -> void:
 	_mm_billboard.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_mm_billboard.multimesh.use_colors = true
 	_mm_billboard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_mm_billboard.visibility_range_end = 260.0
 	var quad := PlaneMesh.new()
 	quad.size = Vector2(0.9, 0.9)
 	quad.orientation = PlaneMesh.FACE_Y
@@ -195,7 +190,7 @@ func _ensure_mm_capacity(n: int) -> void:
 	_mm_head.multimesh.instance_count = grow
 	_mm_billboard.multimesh.instance_count = grow
 	for i in range(n, grow):
-		var hide_t := Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0, -9999, 0))
+		var hide_t := _hidden_at(Vector3.ZERO)
 		_mm_body.multimesh.set_instance_transform(i, hide_t)
 		_mm_head.multimesh.set_instance_transform(i, hide_t)
 		_mm_billboard.multimesh.set_instance_transform(i, hide_t)
@@ -349,12 +344,7 @@ func _update_lod(force: bool) -> void:
 		var ag: Agent = _agents[i]
 		var d := ag.pos.distance_to(cam_pos)
 		if frustum.size() == 6:
-			var visible := true
-			for pl in frustum:
-				if pl.distance_to(ag.pos) < -1.2:
-					visible = false
-					break
-			if not visible:
+			if not in_view(frustum, ag.pos):
 				continue
 		if d < TIER_A_DIST:
 			tier_a_candidates.append({"idx": i, "dist": d})
@@ -369,13 +359,8 @@ func _update_lod(force: bool) -> void:
 		var ag: Agent = _agents[i]
 		var d := ag.pos.distance_to(cam_pos)
 		if frustum.size() == 6:
-			var vis2 := true
-			for pl in frustum:
-				if pl.distance_to(ag.pos) < -1.2:
-					vis2 = false
-					break
-			if not vis2:
-				var hide_t := Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0, -9999, 0))
+			if not in_view(frustum, ag.pos):
+				var hide_t := _hidden_at(ag.pos)
 				_mm_body.multimesh.set_instance_transform(i, hide_t)
 				_mm_head.multimesh.set_instance_transform(i, hide_t)
 				_mm_billboard.multimesh.set_instance_transform(i, hide_t)
@@ -383,7 +368,7 @@ func _update_lod(force: bool) -> void:
 		var in_a: bool = tier_a_set.has(i)
 		var is_a := in_a
 		var is_b := (not is_a) and d < TIER_B_DIST
-		var hide_t := Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0, -9999, 0))
+		var hide_t := _hidden_at(ag.pos)
 		if is_a:
 			var t_body := Transform3D(Basis.IDENTITY, ag.pos + Vector3(0, 0.72, 0))
 			var t_head := Transform3D(Basis.IDENTITY, ag.pos + Vector3(0, 1.42, 0))
@@ -399,6 +384,20 @@ func _update_lod(force: bool) -> void:
 			_mm_body.multimesh.set_instance_transform(i, hide_t)
 			_mm_head.multimesh.set_instance_transform(i, hide_t)
 			_mm_billboard.multimesh.set_instance_transform(i, hide_t)
+
+## Zero-size transform for a citizen that should not draw. It stays at the
+## citizen's position because the crowd shares one bounding box: parking people
+## far away would move that box and cull everyone.
+static func _hidden_at(pos: Vector3) -> Transform3D:
+	return Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), pos)
+
+## Camera3D frustum planes face outward, so a point beyond any of them is out of
+## view. The margin keeps people at the screen edge from popping.
+static func in_view(frustum: Array[Plane], pos: Vector3) -> bool:
+	for pl in frustum:
+		if pl.distance_to(pos) > 1.2:
+			return false
+	return true
 
 func query_radius(center: Vector3, radius: float) -> Array[Agent]:
 	_rebuild_hash_if_dirty()
@@ -432,6 +431,26 @@ func get_agent(idx: int) -> Agent:
 	if idx < 0 or idx >= _agents.size():
 		return null
 	return _agents[idx]
+
+func find_agent(aid: int) -> Agent:
+	for ag in _agents:
+		if ag.id == aid:
+			return ag
+	return null
+
+## The visible citizen drawn closest to a screen point, or null.
+func pick_agent(cam: Camera3D, screen: Vector2, max_px: float) -> Agent:
+	var best: Agent = null
+	var best_px := max_px
+	for ag in _agents:
+		var body := ag.pos + Vector3(0, 0.8, 0)
+		if cam.is_position_behind(body) or cam.global_position.distance_to(body) > TIER_B_DIST:
+			continue
+		var px := cam.unproject_position(body).distance_to(screen)
+		if px < best_px:
+			best_px = px
+			best = ag
+	return best
 
 func agent_count() -> int:
 	return _agents.size()

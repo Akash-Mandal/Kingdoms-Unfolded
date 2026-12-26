@@ -8,7 +8,10 @@ signal military_changed
 signal game_over(result: Dictionary)
 
 const TURNS_PER_YEAR := 12
-const SAVE_VERSION := 5
+const SAVE_VERSION := 6
+const SaveCodec := preload("res://scripts/core/save_codec.gd")
+## Per-building state from the era-progression contract (spec §6.4).
+const BUILDING_STATE := {"modernization_progress": 0.0, "visual_variant": 0, "damage_ratio": 0.0, "wear_condition": 0.0}
 
 const RESOURCE_KEYS: PackedStringArray = [
 	"food", "gold", "wood", "stone", "iron", "cloth", "horses", "knowledge"
@@ -65,6 +68,10 @@ var game_over_result: Dictionary = {}
 var _miserable_streak: int = 0
 var scenario_start_turn: int = 0
 var story_flags: Dictionary = {}
+## Heightmap generator the kingdom was founded on. 1 is the original.
+var terrain_version := 1
+## A save was applied; derived grids and views must rebuild.
+signal state_restored
 
 func _get_balance() -> Dictionary:
 	if not _balance_cache.is_empty():
@@ -106,6 +113,7 @@ func reset() -> void:
 	game_over_result = {}
 	_miserable_streak = 0
 	scenario_start_turn = 0
+	terrain_version = 1
 	events.clear()
 	placed_buildings.clear()
 	resources.clear()
@@ -681,7 +689,9 @@ func set_building_contributions(prod: Dictionary, cons: Dictionary, cap: Diction
 	building_cap = cap
 
 func record_building(id: String, x: float, z: float) -> void:
-	placed_buildings.append({"id": id, "x": x, "z": z})
+	var entry := {"id": id, "x": x, "z": z}
+	entry.merge(BUILDING_STATE)
+	placed_buildings.append(entry)
 
 func season() -> String:
 	match month:
@@ -922,6 +932,7 @@ func serialize() -> Dictionary:
 			"saveDate": Time.get_datetime_string_from_system(),
 			"turnCount": turn,
 			"kingdomName": settings.kingdom_name,
+			"terrain_version": terrain_version,
 		},
 		"gameState": {
 			"resources": resources,
@@ -955,44 +966,23 @@ func serialize() -> Dictionary:
 		},
 	}
 
-func save_to_file(path: String = "user://saves/slot_0.json") -> bool:
-	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-	if FileAccess.file_exists(path):
-		var prev := FileAccess.open(path, FileAccess.READ)
-		if prev != null:
-			var txt: String = prev.get_as_text()
-			prev.close()
-			var bak := FileAccess.open(path + ".bak", FileAccess.WRITE)
-			if bak != null:
-				bak.store_string(txt)
-				bak.close()
-	var tmp: String = path + ".tmp"
-	var f := FileAccess.open(tmp, FileAccess.WRITE)
-	if f == null:
+func save_to_file(path: String = "user://saves/slot_0.kingdom") -> bool:
+	if not SaveCodec.write(path, serialize()):
 		push_error("Save failed: %s" % path)
-		return false
-	f.store_string(JSON.stringify(serialize(), "\t"))
-	f.close()
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(path)
-	var err: int = DirAccess.rename_absolute(tmp, path)
-	if err != OK:
-		push_error("Save rename failed: %s" % path)
 		return false
 	_track("game_saved", {"path": path, "turn": turn})
 	return true
 
-func load_from_file(path: String = "user://saves/slot_0.json") -> bool:
-	if not FileAccess.file_exists(path):
+func load_from_file(path: String = "user://saves/slot_0.kingdom") -> bool:
+	var data: Dictionary = SaveCodec.read_with_backup(SaveCodec.resolve(path))
+	if data.is_empty():
 		return false
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
+	var version: int = int((data.get("meta", {}) as Dictionary).get("version", 1))
+	if version > SAVE_VERSION:
+		push_warning("Save is from a newer release (v%d): %s" % [version, path])
 		return false
-	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	f.close()
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return false
-	_restore(parsed)
+	_restore(data)
+	state_restored.emit()
 	_track("game_loaded", {"path": path, "turn": turn})
 	return true
 
@@ -1026,7 +1016,9 @@ func _restore(data: Dictionary) -> void:
 	placed_buildings.clear()
 	for e in pb:
 		if typeof(e) == TYPE_DICTIONARY:
+			(e as Dictionary).merge(BUILDING_STATE)
 			placed_buildings.append(e)
+	terrain_version = int((data.get("meta", {}) as Dictionary).get("terrain_version", 1))
 	var eh: Array = data.get("eventHistory", [])
 	events.clear()
 	for e in eh:
@@ -1175,4 +1167,10 @@ func _migrate_save(data: Dictionary, from_ver: int) -> Dictionary:
 		meta3["version"] = SAVE_VERSION
 		data["meta"] = meta3
 		v = 5
+	if v < 6:
+		var meta4: Dictionary = data.get("meta", {})
+		meta4["version"] = SAVE_VERSION
+		meta4["terrain_version"] = 1
+		data["meta"] = meta4
+		v = 6
 	return data

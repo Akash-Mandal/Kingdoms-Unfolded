@@ -281,6 +281,30 @@ static func margins(left: int = PAD_M, top: int = PAD_M, right: int = PAD_M, bot
 	m.add_theme_constant_override("margin_bottom", bottom)
 	return m
 
+static func safe_insets() -> Dictionary:
+	var t := 0
+	var b := 0
+	var l := 0
+	var r := 0
+	if OS.has_feature("mobile") or DisplayServer.get_name() == "Android":
+		var sa: Rect2i = DisplayServer.get_display_safe_area()
+		var vp: Vector2i = DisplayServer.window_get_size()
+		if sa.position.y > 0: t = mini(sa.position.y, 48)
+		if sa.size.y < vp.y: b = mini(maxi(0, vp.y - (sa.position.y + sa.size.y)), 32)
+		if sa.position.x > 0: l = mini(sa.position.x, 48)
+		if sa.size.x < vp.x: r = mini(maxi(0, vp.x - (sa.position.x + sa.size.x)), 48)
+	return {"top": t, "bottom": b, "left": l, "right": r}
+
+## True when a press on a dimmed backdrop is let go. Closing on release rather
+## than on press keeps the same touch from reaching the world behind it.
+static func is_backdrop_tap(ev: InputEvent) -> bool:
+	if ev is InputEventScreenTouch:
+		return not (ev as InputEventScreenTouch).pressed and not (ev as InputEventScreenTouch).canceled
+	if ev is InputEventMouseButton:
+		var mb := ev as InputEventMouseButton
+		return mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and not mb.canceled
+	return false
+
 static func press_feedback(btn: Button) -> void:
 	if not is_instance_valid(btn) or btn.has_meta("_press_fb"):
 		return

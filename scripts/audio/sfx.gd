@@ -11,12 +11,18 @@ var _idx := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for i in POOL_SIZE:
+	set_voice_count(POOL_SIZE)
+	_load_settings()
+
+func set_voice_count(count: int) -> void:
+	while _pool.size() < count:
 		var p := AudioStreamPlayer.new()
 		p.bus = "Master"
 		add_child(p)
 		_pool.append(p)
-	_load_settings()
+	while _pool.size() > maxi(count, 1):
+		(_pool.pop_back() as AudioStreamPlayer).queue_free()
+	_idx = 0
 
 func play(sfx_name: String, pitch := 1.0, vol_db := 0.0) -> void:
 	if muted:

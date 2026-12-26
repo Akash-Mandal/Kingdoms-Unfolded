@@ -129,7 +129,7 @@ func _build_hero_view() -> Control:
 
 	v.add_child(HSeparator.new())
 
-	if FileAccess.file_exists("user://saves/slot_0.json"):
+	if SaveSlots.slot_exists(0):
 		var cont_btn := UITheme.make_button("▶  Continue Reign", "gold", Vector2(0, 52), 18)
 		cont_btn.pressed.connect(func() -> void: continue_requested.emit())
 		UITheme.press_feedback(cont_btn)

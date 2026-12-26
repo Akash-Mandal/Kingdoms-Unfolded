@@ -49,11 +49,37 @@ git push -u origin main
 
 Then open the **Actions** tab → run the workflow → grab the APK from the run page.
 
-## Running the CE test (headless, anywhere Godot 4.7.2 exists)
+## Running tests (headless, anywhere Godot 4.7.2 exists)
+
+`tools/run_tests.sh` runs every suite in parallel, each with a private `user://`.
+A single suite: `tools/run_tests.sh test_save`, or directly:
 
 ```bash
 godot --headless --path . --script res://scripts/tests/smoke_test.gd
 ```
+
+## Settings and saves
+
+- **Graphics & Performance** (GFX button): 20 settings, six presets (Potato to Max),
+  auto-detect and a 3 s benchmark. Settings not yet used name the track that will.
+  A renderer change applies after a restart.
+- **Saves** are gzip-compressed JSON `.kingdom` files. Older `.json` saves still load
+  and are left in place; import accepts both formats.
+
+## Controls
+
+| Action | Touch | Mouse / trackpad |
+|---|---|---|
+| Move | One-finger drag | Left-drag, WASD, two-finger scroll |
+| Zoom | Pinch | Wheel, trackpad pinch |
+| Turn | Two-finger twist | Right-drag |
+| Tilt | Two fingers up/down | Right-drag |
+| Select / place | Tap | Click |
+| Position a building | Drag, let go to place | Move, click to place |
+| Focus | Double-tap | Double-click |
+| Cancel placing | Cancel button | Right-click, Esc |
+
+Tap the compass to face north. Sensitivity and invert options are under the sliders button on the right.
 
 ## House rules
 

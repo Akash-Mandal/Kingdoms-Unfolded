@@ -25,6 +25,18 @@ jobs:
         run: timeout 90 godot --headless --path . --script res://scripts/tests/test_catalogs.gd
       - name: Run systems tests
         run: timeout 90 godot --headless --path . --script res://scripts/tests/test_systems.gd
+      - name: Run camera & gesture tests
+        run: timeout 90 godot --headless --path . --script res://scripts/tests/test_camera.gd
+      - name: Run input scene tests
+        run: timeout 90 godot --headless --path . --script res://scripts/tests/test_input_scene.gd
+      - name: Run settings matrix tests
+        run: timeout 90 godot --headless --path . --script res://scripts/tests/test_settings.gd
+      - name: Run graphics scene tests
+        run: timeout 90 godot --headless --path . --script res://scripts/tests/test_graphics_scene.gd
+      - name: Run save v6 tests
+        run: timeout 90 godot --headless --path . --script res://scripts/tests/test_save.gd
+      - name: Run foundation tests
+        run: timeout 90 godot --headless --path . --script res://scripts/tests/test_foundation.gd
 
   build-android:
     runs-on: ubuntu-latest
@@ -74,6 +86,19 @@ jobs:
           mkdir -p keystore && echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > keystore/release.keystore
       - name: Import assets (headless)
         run: godot --headless --path . --import
+      - name: Point Godot at image templates & SDK settings
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          cp -r /root/.local/share/godot/export_templates/4.7.2.stable "$HOME/.local/share/godot/export_templates/" 2>/dev/null || true
+          mkdir -p "$HOME/.config/godot"
+          cp /root/.config/godot/editor_settings-4.7.tres "$HOME/.config/godot/" 2>/dev/null || true
+          ls "$HOME/.local/share/godot/export_templates/4.7.2.stable/" | grep android || echo "TEMPLATES MISSING"
+      - name: Install Android build template into project
+        run: |
+          mkdir -p android/build
+          unzip -o "$HOME/.local/share/godot/export_templates/4.7.2.stable/android_source.zip" -d android/build/
+          echo "4.7.2.stable" > android/.build_version
+          test -f android/build/build.gradle && echo "BUILD TEMPLATE OK" || { echo "BUILD TEMPLATE MISSING"; exit 1; }
       - name: Export release AAB
         run: |
           mkdir -p build
