@@ -10,6 +10,7 @@ var _terrain: Node3D
 var _rig: Node
 var _archipelago: Node3D
 var _landmarks: Node3D
+var _roads: Node3D
 var _build_mgr: Node3D
 var _weather: Node
 var _npc_mgr: Node3D
@@ -201,9 +202,7 @@ func _show_start_screen() -> void:
 
 func _on_start_requested(cfg: Dictionary) -> void:
 	Game.apply_start_config(cfg)
-	_sync_world()
-	if _build_mgr != null:
-		_build_mgr.call("clear_buildings")
+	_refresh_world()
 	if _camera != null and "auto_orbit" in _camera:
 		_camera.set("auto_orbit", false)
 		if _camera.has_method("focus_on"):
@@ -221,9 +220,6 @@ func _on_continue_requested() -> void:
 	if not Game.load_from_file():
 		_show_fatal_error("Save file could not be loaded.")
 		return
-	_sync_world()
-	if _build_mgr != null and _build_mgr.has_method("_restore_saved"):
-		_build_mgr.call("_restore_saved")
 	if _camera != null and "auto_orbit" in _camera:
 		_camera.set("auto_orbit", false)
 	_build_hud_and_overlays()
@@ -231,12 +227,23 @@ func _on_continue_requested() -> void:
 		_start_screen.queue_free()
 		_start_screen = null
 
+## Any load, from the title screen or the Save menu, redraws the kingdom.
+func _on_state_restored() -> void:
+	_refresh_world()
+
+func _refresh_world() -> void:
+	_sync_world()
+	if _build_mgr != null:
+		_build_mgr.call("_restore_saved")
+	_roads.call("rebuild")
+
 ## Regenerates the land when the kingdom's seed, size or generator differ.
 func _sync_world() -> void:
 	if _terrain == null:
 		return
 	var wanted := [int(Game.settings.world_seed), str(Game.settings.territory_size), Game.terrain_version]
-	if wanted != [_terrain.get("world_seed"), _terrain.get("territory"), _terrain.get("version")]:
+	var same: bool = wanted == [_terrain.get("world_seed"), _terrain.get("territory"), _terrain.get("version")]
+	if not same or _terrain.call("is_altered"):
 		_terrain.set("world_seed", wanted[0])
 		_terrain.set("territory", wanted[1])
 		_terrain.set("version", wanted[2])
@@ -323,6 +330,13 @@ func _build_terrain_sync() -> void:
 	add_child(_landmarks)
 	_landmarks.call("setup", terrain, _camera)
 	_landmarks.call("rebuild")
+	_roads = Node3D.new()
+	_roads.name = "Roads"
+	_roads.set_script(load("res://scripts/world/roads.gd"))
+	add_child(_roads)
+	_roads.call("setup", terrain)
+	_roads.call("rebuild")
+	Game.state_restored.connect(_on_state_restored)
 	_landmarks.connect("discovered", func(site: Dictionary) -> void:
 		if _hud != null and is_instance_valid(_hud):
 			_hud.call("show_discovery", site))

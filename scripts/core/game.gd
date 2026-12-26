@@ -38,6 +38,8 @@ var pop_happiness := 0.6
 var military: Dictionary = {}
 var events: Array[Dictionary] = []
 var placed_buildings: Array[Dictionary] = []
+## Roads and walls the player drew: {kind, points: [x, z, x, z, ...]}.
+var roads: Array[Dictionary] = []
 
 var settings := {
 	"world_seed": 0,
@@ -117,6 +119,7 @@ func reset() -> void:
 	terrain_version = 2
 	events.clear()
 	placed_buildings.clear()
+	roads.clear()
 	resources.clear()
 	for key in ALL_KEYS:
 		resources[key] = {
@@ -943,6 +946,7 @@ func serialize() -> Dictionary:
 				"happiness": pop_happiness,
 			},
 			"buildings": placed_buildings,
+			"roads": roads,
 			"military": get_node_or_null("/root/Military").call("serialize") if has_node("/root/Military") and get_node("/root/Military").has_method("serialize") else military,
 			"diplomacy": get_node_or_null("/root/Diplomacy").call("serialize") if has_node("/root/Diplomacy") and get_node("/root/Diplomacy").has_method("serialize") else {},
 			"tech": get_node_or_null("/root/Tech").call("serialize") if has_node("/root/Tech") and get_node("/root/Tech").has_method("serialize") else {},
@@ -1013,6 +1017,10 @@ func _restore(data: Dictionary) -> void:
 		resources = res_in as Dictionary
 	else:
 		resources = resources
+	roads.clear()
+	for road: Variant in state.get("roads", []):
+		if road is Dictionary and (road as Dictionary).get("points") is Array:
+			roads.append(road)
 	var pb: Array = state.get("buildings", placed_buildings)
 	placed_buildings.clear()
 	for e in pb:

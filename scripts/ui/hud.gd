@@ -5,6 +5,8 @@ extends CanvasLayer
 
 signal drawer_requested(tab_id: String)
 
+const Roads := preload("res://scripts/world/roads.gd")
+
 var _res_labels := {}
 var _kingdom_label: Label
 var _turn_label: Label
@@ -23,6 +25,7 @@ var _toast_label: Label
 var _toast_tween: Tween
 var _place_banner: PanelContainer
 var _place_label: Label
+var _undo_btn: Button
 var _month_card: PanelContainer
 var _month_text: Label
 var _event_modal: Control
@@ -76,6 +79,7 @@ func _ready() -> void:
 			_build_mgr.placement_changed.connect(_on_placement_changed)
 		if _build_mgr.has_signal("site_changed") and not _build_mgr.site_changed.is_connected(_on_site_changed):
 			_build_mgr.site_changed.connect(_on_site_changed)
+			_build_mgr.road_quoted.connect(_on_road_quoted)
 	_build_hud()
 	_connect_signals()
 	_update_all()
@@ -251,6 +255,13 @@ func _build_hud() -> void:
 	_place_label = UITheme.make_label("Placing building…", 14, UITheme.TEXT_MAIN)
 	_place_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ph.add_child(_place_label)
+	_undo_btn = UITheme.make_button("Undo", "ghost", Vector2(72, 34), 12)
+	_undo_btn.pressed.connect(func() -> void:
+		var roads := get_parent().get_node_or_null("Roads")
+		if roads != null and not roads.call("undo"):
+			_show_toast("Nothing to undo"))
+	_undo_btn.visible = false
+	ph.add_child(_undo_btn)
 	var pc := UITheme.make_button("✕ Cancel", "danger", Vector2(88, 34), 12)
 	pc.pressed.connect(func() -> void: _select_building(""))
 	ph.add_child(pc)
@@ -448,6 +459,8 @@ func _fmt_effects(eff: Variant) -> String:
 
 func _select_building(id: String) -> void:
 	_selected_id = id
+	_undo_btn.visible = Roads.is_drawing_tool(id)
+	_place_label.add_theme_color_override("font_color", UITheme.TEXT_MAIN)
 	if _build_mgr != null:
 		_build_mgr.selected_id = id
 	_update_build_buttons_immediate()
@@ -458,7 +471,10 @@ func _select_building(id: String) -> void:
 			_place_banner.visible = false
 	else:
 		var def: Dictionary = Catalog.get_building(id) if Catalog != null else {}
-		if _place_banner != null:
+		if Roads.is_drawing_tool(id):
+			_on_road_quoted({})
+			_place_banner.visible = true
+		elif _place_banner != null:
 			_place_label.text = "%s %s (%s) · tap or drag to place" % [str(def.get("icon", "🏠")), str(def.get("name", id)), _cost_tooltip(id)]
 			_place_banner.visible = true
 
@@ -467,6 +483,21 @@ func _on_placement_changed(id: String) -> void:
 	if _place_banner != null:
 		_place_banner.visible = (id != "")
 	_update_build_buttons_immediate()
+
+## Price of the road being drawn; {} between strokes.
+func _on_road_quoted(quote: Dictionary) -> void:
+	var info: Dictionary = Roads.tool_info(_selected_id)
+	if info.is_empty():
+		return
+	var title := "%s %s" % [info["icon"], info["name"]]
+	if quote.is_empty():
+		_place_label.text = title + " · drag to draw"
+		return
+	var parts: PackedStringArray = []
+	for key: String in quote["cost"]:
+		parts.append("%d %s" % [int(quote["cost"][key]), key.capitalize()])
+	_place_label.text = "%s · %d m · %s" % [title, int(quote["length"]), ", ".join(parts) if quote["ok"] else str(quote["reason"])]
+	_place_label.add_theme_color_override("font_color", UITheme.TEXT_MAIN if quote["ok"] else UITheme.RED.lightened(0.4))
 
 ## Says how the ground under the ghost suits the building.
 func _on_site_changed(site: Dictionary) -> void:

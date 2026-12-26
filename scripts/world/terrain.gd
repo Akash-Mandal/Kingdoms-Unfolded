@@ -47,6 +47,9 @@ var _plant_root: Node3D
 var _collision_body: StaticBody3D
 ## {node: MultiMeshInstance3D, at: PackedVector3Array, tree: bool}
 var _plants: Array[Dictionary] = []
+## Vertices levelled for buildings: vertex -> true.
+var _levelled: Dictionary = {}
+var _dirty_chunks: Dictionary = {}
 var _wet_tween: Tween
 var _cleared: Array[Vector3] = [] # x, z, radius
 
@@ -78,6 +81,7 @@ func _read_config(cfg: Dictionary) -> void:
 func build_terrain() -> void:
 	world = Generator.generate(world_seed, territory, version)
 	_cleared.clear()
+	_levelled.clear()
 	if terrain_material == null:
 		terrain_material = ShaderMaterial.new()
 		terrain_material.shader = load("res://shaders/terrain.gdshader")
@@ -135,6 +139,10 @@ func ground_height(wx: float, wz: float) -> float:
 		return archipelago.call("ground_height", wx, wz)
 	return world.field.height(wx, wz)
 
+## Whether buildings have changed the land since it was generated.
+func is_altered() -> bool:
+	return not _levelled.is_empty() or not _cleared.is_empty()
+
 func is_buildable(wx: float, wz: float) -> bool:
 	return world.field.is_buildable(wx, wz)
 
@@ -162,6 +170,8 @@ func _build_ground() -> void:
 		var origin := _centre(span[0], span[1])
 		for level in 2:
 			var mi := MeshInstance3D.new()
+			mi.set_meta("span", span)
+			mi.set_meta("step", lod[level])
 			mi.name = "Chunk%d_%d_%d" % [level, span[0].x, span[0].y]
 			mi.mesh = Mesher.ground(world.field, span[0], span[1], lod[level], origin)
 			mi.position = origin
@@ -172,6 +182,54 @@ func _build_ground() -> void:
 				mi.visibility_range_begin = lod[2]
 			add_child(mi)
 			_chunks.append(mi)
+
+const PAD := 5.7 # Flat radius under a building: reaches the 4 m grid's diagonal.
+const PAD_EDGE := 12.0
+
+## Cuts a level terrace for a building and returns how much the ground varied
+## there before. The original generator's land is left alone.
+func level_ground(wx: float, wz: float) -> float:
+	var f: HeightField = world.field
+	if world.version < 2:
+		return 0.0
+	var low := INF
+	var high := -INF
+	var level := f.height(wx, wz)
+	var x0: int = maxi(0, int((wx - PAD_EDGE + f.half) / f.spacing))
+	var x1: int = mini(f.size - 1, int((wx + PAD_EDGE + f.half) / f.spacing) + 1)
+	var z0: int = maxi(0, int((wz - PAD_EDGE + f.half) / f.spacing))
+	var z1: int = mini(f.size - 1, int((wz + PAD_EDGE + f.half) / f.spacing) + 1)
+	for z in range(z0, z1 + 1):
+		for x in range(x0, x1 + 1):
+			var i := z * f.size + x
+			var d := f.vertex_position(x, z).distance_to(Vector2(wx, wz))
+			if d >= PAD_EDGE or f.water[i] > HeightField.NO_WATER:
+				continue
+			if d < PAD:
+				low = minf(low, f.heights[i])
+				high = maxf(high, f.heights[i])
+			if _levelled.has(i): # A neighbour stands on it.
+				continue
+			f.heights[i] = lerpf(level, f.heights[i], smoothstep(PAD, PAD_EDGE, d))
+			if d < PAD:
+				_levelled[i] = true
+			for cz: int in [(z - 1) / CHUNK, z / CHUNK]:
+				for cx: int in [(x - 1) / CHUNK, x / CHUNK]:
+					_dirty_chunks[Vector2i(cx, cz) * CHUNK] = true
+	if not _dirty_chunks.is_empty():
+		_rebuild_dirty.call_deferred()
+	return maxf(0.0, high - low)
+
+## Remeshes changed chunks once per frame, however many terraces were cut.
+func _rebuild_dirty() -> void:
+	if _dirty_chunks.is_empty():
+		return
+	for c in _chunks:
+		var span: Array = c.get_meta("span")
+		if _dirty_chunks.has(span[0]):
+			c.mesh = Mesher.ground(world.field, span[0], span[1], c.get_meta("step"), c.position)
+	_dirty_chunks.clear()
+	((_collision_body.get_child(0) as CollisionShape3D).shape as HeightMapShape3D).map_data = world.field.heights
 
 func _build_water() -> void:
 	if _water_root != null:

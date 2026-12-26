@@ -7,6 +7,7 @@ signal building_selected(id: String)
 signal battle_requested
 signal open_overlay(name: String)
 
+const Roads := preload("res://scripts/world/roads.gd")
 const TABS: Array[Dictionary] = [
 	{"id": "build", "label": "🏗 Build"},
 	{"id": "research", "label": "🔬 Research"},
@@ -216,6 +217,18 @@ func _render_build() -> void:
 			_refresh()
 		)
 		filter_row.add_child(fb)
+
+	var tools := UITheme.hbox(6)
+	_body.add_child(tools)
+	for kind: String in Roads.KINDS:
+		var info: Dictionary = Roads.KINDS[kind]
+		var tb := UITheme.make_button("%s %s" % [info["icon"], info["name"]], "default", Vector2(0, 48), 13)
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.tooltip_text = "Drag on the ground to draw"
+		tb.pressed.connect(func() -> void:
+			building_selected.emit("road:" + kind)
+			close())
+		tools.add_child(tb)
 
 	var grid := GridContainer.new()
 	grid.columns = 3

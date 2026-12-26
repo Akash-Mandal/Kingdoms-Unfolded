@@ -12,6 +12,7 @@ signal site_changed(bonus: Dictionary)
 ## A tap on the world. info: {kind: "citizen"|"building", name, detail, id, pos}, or empty for bare ground.
 signal entity_tapped(info: Dictionary)
 
+const Roads := preload("res://scripts/world/roads.gd")
 const FT_DIR := "res://assets/models/kenney_fantasy_town/"
 const CS_DIR := "res://assets/models/kenney_castle/"
 const BUILDING_CULL_DIST := 420.0
@@ -58,6 +59,7 @@ func setup(terrain: Node3D, camera: Camera3D) -> void:
 		_camera.connect("secondary_tapped", _on_secondary_tapped)
 		_camera.connect("placement_moved", _on_placement_moved)
 		_camera.connect("placement_released", _on_placement_released)
+		_camera.connect("placement_aborted", _on_placement_aborted)
 	if _terrain != null and not _terrain.is_inside_tree():
 		await _terrain.ready
 	_build_royal_keep_landmark()
@@ -87,7 +89,7 @@ func _process(delta: float) -> void:
 	for sp in _spinners:
 		if is_instance_valid(sp):
 			sp.rotate_x(delta * 0.9)
-	if selected_id == "":
+	if selected_id == "" or Roads.is_drawing_tool(selected_id):
 		if _ghost_root != null:
 			_ghost_root.visible = false
 		return
@@ -114,7 +116,9 @@ func cancel_placement() -> void:
 # ───────── Gestures from the camera controller ─────────
 
 func _on_tapped(screen_pos: Vector2) -> void:
-	if selected_id != "":
+	if Roads.is_drawing_tool(selected_id):
+		place_failed.emit("Drag along the ground to draw")
+	elif selected_id != "":
 		_place_at(screen_pos)
 	else:
 		entity_tapped.emit(pick_at(screen_pos))
@@ -127,12 +131,35 @@ func _on_secondary_tapped(_screen_pos: Vector2) -> void:
 	if selected_id != "":
 		cancel_placement()
 
+## A stroke of the road tool changed: its quote, for the HUD.
+signal road_quoted(quote: Dictionary)
+
+func _roads() -> Roads:
+	return get_parent().get_node_or_null("Roads") as Roads if get_parent() != null else null
+
 func _on_placement_moved(screen_pos: Vector2) -> void:
+	if Roads.is_drawing_tool(selected_id):
+		var at: Variant = _ray_to_terrain(screen_pos)
+		if at != null:
+			road_quoted.emit(_roads().extend(selected_id, Vector2((at as Vector3).x, (at as Vector3).z)))
+		return
 	_ghost_held = true
 	_ghost_pos = _ray_to_terrain(screen_pos)
 
+func _on_placement_aborted() -> void:
+	if _roads() != null:
+		_roads().cancel_stroke()
+
 func _on_placement_released(screen_pos: Vector2) -> void:
-	if selected_id != "":
+	if Roads.is_drawing_tool(selected_id):
+		var result := _roads().finish(selected_id)
+		if result["ok"]:
+			_recompute()
+			_play("build_place")
+		else:
+			place_failed.emit(str(result["reason"]))
+		road_quoted.emit({})
+	elif selected_id != "":
 		_place_at(screen_pos)
 
 func _place_at(screen_pos: Vector2) -> void:
@@ -324,6 +351,8 @@ func _site_bonus(id: String, pos: Vector3) -> Dictionary:
 	return {"mult": 1.0, "note": ""}
 
 func can_afford(id: String) -> bool:
+	if Roads.is_drawing_tool(id):
+		return true
 	if Catalog == null or id.strip_edges() == "":
 		return false
 	var def: Dictionary = Catalog.get_building(id)
@@ -354,13 +383,16 @@ func try_place(id: String, pos: Vector3) -> bool:
 		if not r.is_empty():
 			r["stock"] = maxf(0.0, float(r.get("stock", 0.0)) - float(cost[key]))
 	_spawn(id, pos, true, true, true)
-	var sx: Node = get_node_or_null("/root/Sfx")
-	if sx != null and sx.has_method("play"):
-		sx.call("play", "build_place", 1.0)
+	_play("build_place")
 	var an: Node = get_node_or_null("/root/Analytics")
 	if an != null and an.has_method("track"):
 		an.call("track", "building_placed", {"id": id})
 	return true
+
+func _play(sound: String) -> void:
+	var sx: Node = get_node_or_null("/root/Sfx")
+	if sx != null and sx.has_method("play"):
+		sx.call("play", sound, 1.0)
 
 func _spawn(id: String, pos: Vector3, record: bool, recompute: bool, animate: bool) -> void:
 	var node: Node3D = Node3D.new()
@@ -369,12 +401,16 @@ func _spawn(id: String, pos: Vector3, record: bool, recompute: bool, animate: bo
 	var h: float = _terrain_ground_height(pos.x, pos.z)
 	node.position = Vector3(pos.x, h, pos.z)
 	add_child(node)
+	var relief: float = _terrain.call("level_ground", pos.x, pos.z) if _terrain != null and _terrain.has_method("level_ground") else 0.0
 	node.set("building_id", id)
 	node.set_meta("site", _site_bonus(id, node.position))
 	if _terrain != null and _terrain.has_method("clear_vegetation"):
 		_terrain.call("clear_vegetation", node.position, 6.0)
 	var visual := _build_building_visual(id)
 	node.add_child(visual)
+	if relief > 0.9:
+		# A retaining wall where the slope fell away under the terrace.
+		_add_cyl(node, 5.0, 5.4, 1.6, Vector3(0, -0.76, 0), Color(0.55, 0.52, 0.46), "retaining", 8)
 	_add_clear_volume(visual, node.position)
 	if animate:
 		visual.scale = Vector3(0.1, 0.1, 0.1)
@@ -384,6 +420,8 @@ func _spawn(id: String, pos: Vector3, record: bool, recompute: bool, animate: bo
 	_placed.append(node)
 	if record:
 		Game.record_building(id, pos.x, pos.z)
+		if _roads() != null:
+			_roads().add_building(Vector2(pos.x, pos.z))
 	if recompute:
 		_recompute()
 		Game.resources_changed.emit()
@@ -403,6 +441,8 @@ func _recompute() -> void:
 		var bid: String = str(n.get("building_id"))
 		var def: Dictionary = Catalog.get_building(bid)
 		var yield_mult: float = (n.get_meta("site", {"mult": 1.0}) as Dictionary)["mult"]
+		if _roads() != null:
+			yield_mult *= _roads().road_bonus(n.position.x, n.position.z)
 		for key in def.get("prod", {}):
 			prod[key] = float(prod.get(key, 0.0)) + float(def["prod"][key]) * yield_mult
 		for key in def.get("cons", {}):
