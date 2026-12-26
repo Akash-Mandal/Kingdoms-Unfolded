@@ -3,6 +3,7 @@ const MAX_SLOTS := 5
 const AUTOSAVE_INTERVAL := 5
 const SAVE_DIR := "user://saves"
 const EXPORT_DIR := "user://exports"
+const SaveCodec := preload("res://scripts/core/save_codec.gd")
 signal slot_saved(idx: int, path: String)
 signal slot_loaded(idx: int, path: String)
 signal autosaved(path: String)
@@ -17,10 +18,10 @@ func _ready() -> void:
 			g.turned.connect(_on_turned)
 
 func slot_path(idx: int) -> String:
-	return "%s/slot_%d.json" % [SAVE_DIR, clampi(idx, 0, MAX_SLOTS - 1)]
+	return "%s/slot_%d.kingdom" % [SAVE_DIR, clampi(idx, 0, MAX_SLOTS - 1)]
 
 func autosave_path() -> String:
-	return "%s/autosave.json" % SAVE_DIR
+	return "%s/autosave.kingdom" % SAVE_DIR
 
 func slot_name_path(idx: int) -> String:
 	return "%s/slot_%d.name" % [SAVE_DIR, clampi(idx, 0, MAX_SLOTS - 1)]
@@ -41,7 +42,7 @@ func save_slot(idx: int, custom_name: String = "") -> bool:
 func load_slot(idx: int) -> bool:
 	var i := clampi(idx, 0, MAX_SLOTS - 1)
 	var path := slot_path(i)
-	if not FileAccess.file_exists(path):
+	if not SaveCodec.exists(path):
 		return false
 	var ok: bool = Game.load_from_file(path)
 	if ok:
@@ -49,31 +50,16 @@ func load_slot(idx: int) -> bool:
 	return ok
 
 func slot_exists(idx: int) -> bool:
-	return FileAccess.file_exists(slot_path(clampi(idx, 0, MAX_SLOTS - 1)))
+	return SaveCodec.exists(slot_path(clampi(idx, 0, MAX_SLOTS - 1)))
 
 func slot_info(idx: int) -> Dictionary:
 	var i := clampi(idx, 0, MAX_SLOTS - 1)
-	var path := slot_path(i)
+	var path := SaveCodec.resolve(slot_path(i))
 	if not FileAccess.file_exists(path):
 		return {"exists": false, "idx": i}
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
-		return {"exists": false, "idx": i}
-	var txt: String = f.get_as_text()
-	f.close()
-	var parsed: Variant = JSON.parse_string(txt)
-	if typeof(parsed) != TYPE_DICTIONARY:
-		# Recovery: try .bak written by atomic save.
-		if FileAccess.file_exists(path + ".bak"):
-			var b := FileAccess.open(path + ".bak", FileAccess.READ)
-			if b != null:
-				var bp: Variant = JSON.parse_string(b.get_as_text())
-				b.close()
-				if typeof(bp) == TYPE_DICTIONARY:
-					parsed = bp
-	if typeof(parsed) != TYPE_DICTIONARY:
+	var d: Dictionary = SaveCodec.read_with_backup(path)
+	if d.is_empty():
 		return {"exists": false, "idx": i, "corrupt": true}
-	var d: Dictionary = parsed as Dictionary
 	var meta: Dictionary = d.get("meta", {})
 	var settings: Dictionary = d.get("settings", {})
 	var name := ""
@@ -94,10 +80,8 @@ func all_slots_info() -> Array[Dictionary]:
 
 func delete_slot(idx: int) -> void:
 	var i := clampi(idx, 0, MAX_SLOTS - 1)
-	var p := slot_path(i)
+	SaveCodec.remove(slot_path(i))
 	var n := slot_name_path(i)
-	if FileAccess.file_exists(p):
-		DirAccess.remove_absolute(p)
 	if FileAccess.file_exists(n):
 		DirAccess.remove_absolute(n)
 
@@ -117,57 +101,36 @@ func _autosave() -> void:
 
 func export_kingdom(idx: int, out_path: String = "") -> String:
 	var i := clampi(idx, 0, MAX_SLOTS - 1)
-	var src := slot_path(i)
+	var src := SaveCodec.resolve(slot_path(i))
 	if not FileAccess.file_exists(src):
-		src = autosave_path()
-		if not FileAccess.file_exists(src):
-			return ""
+		src = SaveCodec.resolve(autosave_path())
+	var data: Dictionary = SaveCodec.read_with_backup(src)
+	if data.is_empty():
+		return ""
 	var dest := out_path
 	if dest == "":
 		var info: Dictionary = slot_info(i)
 		var safe: String = str(info.get("display_name", "kingdom")).to_lower().replace(" ", "_")
 		dest = "%s/%s_turn%d.kingdom" % [EXPORT_DIR, safe, Game.turn]
-	var f := FileAccess.open(src, FileAccess.READ)
-	if f == null:
+	if not SaveCodec.write(dest, data):
 		return ""
-	var txt := f.get_as_text()
-	f.close()
-	DirAccess.make_dir_recursive_absolute(dest.get_base_dir())
-	var o := FileAccess.open(dest, FileAccess.WRITE)
-	if o == null:
-		return ""
-	o.store_string(txt)
-	o.close()
 	exported.emit(dest)
 	return dest
 
+## Accepts compressed `.kingdom` files and the older plain-JSON ones.
 func import_kingdom(kingdom_path: String, target_idx: int) -> bool:
-	if not FileAccess.file_exists(kingdom_path):
+	var data: Dictionary = SaveCodec.read(kingdom_path)
+	if typeof(data.get("meta")) != TYPE_DICTIONARY or typeof(data.get("gameState")) != TYPE_DICTIONARY:
 		return false
-	var f := FileAccess.open(kingdom_path, FileAccess.READ)
-	if f == null:
-		return false
-	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	f.close()
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return false
-	var i := clampi(target_idx, 0, MAX_SLOTS - 1)
-	var dest := slot_path(i)
-	DirAccess.make_dir_recursive_absolute(dest.get_base_dir())
-	var o := FileAccess.open(dest, FileAccess.WRITE)
-	if o == null:
-		return false
-	o.store_string(JSON.stringify(parsed, "\t"))
-	o.close()
-	return true
+	return SaveCodec.write(slot_path(clampi(target_idx, 0, MAX_SLOTS - 1)), data)
 
 func quick_save() -> bool:
 	return save_slot(0, "")
 
 func quick_load() -> bool:
-	# Prefer newest of slot_0 vs autosave (was: always slot_0).
-	var s0 := slot_path(0)
-	var auto := autosave_path()
+	# Whichever of slot 0 and the autosave is newer.
+	var s0 := SaveCodec.resolve(slot_path(0))
+	var auto := SaveCodec.resolve(autosave_path())
 	var s0t: int = int(FileAccess.get_modified_time(s0)) if FileAccess.file_exists(s0) else -1
 	var autot: int = int(FileAccess.get_modified_time(auto)) if FileAccess.file_exists(auto) else -1
 	if s0t < 0 and autot < 0:
