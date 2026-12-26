@@ -10,3 +10,10 @@
 3. Only trigger a build if essential (user asked to test on device, release requested). Do NOT ask every time — run yourself only when essential.
 4. If no build needed: commit locally, push with `[skip ci]` when pushing docs/config.
 6. NEVER auto-push after every small edit.
+
+## Creative latitude (user-mandated, 2026-12-26)
+- The plan and design specs are a floor, not a ceiling. You do not have to follow them only as written.
+- Impose your own plan going forward: add far better and much broader things to the plans.
+- Deviating from a plan or spec is allowed when it serves the game better.
+- Record what you added or changed, and why, in the track plan, and tell the user.
+- This does not relax the cost rules above.
