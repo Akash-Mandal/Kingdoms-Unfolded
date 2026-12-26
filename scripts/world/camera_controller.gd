@@ -116,10 +116,7 @@ func _notification(what: int) -> void:
 		_drop_pointers()
 
 func apply_graphics(cfg: Dictionary) -> void:
-	var rs: float = clampf(float(cfg.get("render_scale", 1.0)), 0.7, 1.0)
-	if get_viewport() != null:
-		get_viewport().scaling_3d_scale = rs
-	far = 640.0 if rs > 0.9 else 460.0
+	far = float(cfg.get("camera_far", 640.0))
 
 # ───────── Public API ─────────
 

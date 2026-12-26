@@ -167,6 +167,8 @@ func _apply_graphics_to_world_cfg(cfg: Dictionary) -> void:
 		_terrain.call("apply_graphics", cfg)
 	if _npc_mgr != null and _npc_mgr.has_method("apply_graphics"):
 		_npc_mgr.call("apply_graphics", cfg)
+	if _weather != null and _weather.has_method("apply_graphics"):
+		_weather.call("apply_graphics", cfg)
 	if _camera != null and _camera.has_method("apply_graphics"):
 		_camera.call("apply_graphics", cfg)
 	if _sun != null:

@@ -43,8 +43,6 @@ func setup(terrain: Node3D, camera: Camera3D) -> void:
 	_rng.seed = int(Game.settings.world_seed) if int(Game.settings.world_seed) != 0 else 12345
 	var gs: Node = get_node_or_null("/root/GraphicsSettings")
 	if gs != null:
-		if gs.has_signal("graphics_changed") and not gs.graphics_changed.is_connected(apply_graphics):
-			gs.graphics_changed.connect(apply_graphics)
 		if gs.has_method("get_config"):
 			apply_graphics(gs.call("get_config") as Dictionary)
 	_build_multimesh_nodes()

@@ -31,9 +31,7 @@ func apply_graphics(cfg: Dictionary) -> void:
 		else:
 			_sun.shadow_enabled = true
 			_sun.shadow_opacity = 0.85
-		var atlas: int = int(cfg.get("shadow_atlas", 2048))
-		if RenderingServer.has_method("directional_shadow_atlas_set_size"):
-			RenderingServer.directional_shadow_atlas_set_size(atlas, true)
+		_sun.light_angular_distance = float(cfg.get("shadow_soft_angle", 0.0))
 	_on_hour(TimeClock.sim_hour if TimeClock != null else 12.0)
 
 func setup(sun: DirectionalLight3D, hemi: DirectionalLight3D, env: Environment, terrain_mat: ShaderMaterial) -> void:
@@ -51,8 +49,6 @@ func setup(sun: DirectionalLight3D, hemi: DirectionalLight3D, env: Environment, 
 		_apply_existing_tech()
 	var gs: Node = get_node_or_null("/root/GraphicsSettings")
 	if gs != null:
-		if gs.has_signal("graphics_changed") and not gs.graphics_changed.is_connected(apply_graphics):
-			gs.graphics_changed.connect(apply_graphics)
 		if gs.has_method("get_config"):
 			apply_graphics(gs.call("get_config") as Dictionary)
 	_on_hour(TimeClock.sim_hour)

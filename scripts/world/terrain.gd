@@ -128,8 +128,6 @@ func build_terrain() -> void:
 	if gs != null:
 		if gs.has_method("get_config"):
 			TREE_COUNT = int((gs.call("get_config") as Dictionary).get("tree_count", TREE_COUNT))
-		if gs.has_signal("graphics_changed") and not gs.is_connected("graphics_changed", apply_graphics):
-			gs.connect("graphics_changed", apply_graphics)
 	for c in _chunks:
 		if is_instance_valid(c):
 			c.queue_free()

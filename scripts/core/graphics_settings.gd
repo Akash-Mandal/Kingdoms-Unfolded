@@ -1,85 +1,37 @@
 extends Node
+## Device settings: persists the Settings Matrix, applies engine-level values and
+## announces the effective config. World nodes get it through main.gd.
+
 signal graphics_changed(preset: String, config: Dictionary)
+
+const Matrix := preload("res://scripts/core/settings_matrix.gd")
+const Governor := preload("res://scripts/core/frame_governor.gd")
 const VAULT_PATH := "user://settings/graphics.json"
-const PRESETS := {
-	"potato": {
-		"render_scale": 0.7,
-		"msaa": 0,
-		"shadows": "off",
-		"fog_density_mult": 0.6,
-		"lod_tier_a": 20.0,
-		"lod_tier_b": 80.0,
-		"max_tier_a": 400,
-		"tree_count": 120,
-		"shadow_atlas": 1024,
-		"glow_enabled": false,
-		"vsync": 1
-	},
-	"balanced": {
-		"render_scale": 0.85,
-		"msaa": 1,
-		"shadows": "soft",
-		"fog_density_mult": 0.85,
-		"lod_tier_a": 30.0,
-		"lod_tier_b": 120.0,
-		"max_tier_a": 800,
-		"tree_count": 260,
-		"shadow_atlas": 2048,
-		"glow_enabled": true,
-		"vsync": 1
-	},
-	"high": {
-		"render_scale": 0.95,
-		"msaa": 2,
-		"shadows": "soft",
-		"fog_density_mult": 1.0,
-		"lod_tier_a": 45.0,
-		"lod_tier_b": 180.0,
-		"max_tier_a": 1200,
-		"tree_count": 400,
-		"shadow_atlas": 4096,
-		"glow_enabled": true,
-		"vsync": 1
-	},
-	"ultra": {
-		"render_scale": 1.0,
-		"msaa": 4,
-		"shadows": "soft",
-		"fog_density_mult": 1.15,
-		"lod_tier_a": 60.0,
-		"lod_tier_b": 240.0,
-		"max_tier_a": 1600,
-		"tree_count": 560,
-		"shadow_atlas": 4096,
-		"glow_enabled": true,
-		"vsync": 0
-	}
-}
+const OVERRIDE_PATH := "user://override.cfg"
+
 var current_preset := "balanced"
 var current_config: Dictionary = {}
 var device_tier := "mid"
 var renderer_name := ""
-var _loaded := false
+
+var _governor: RefCounted = Governor.new()
+var _sample_time := 0.0
+var _benchmarking := false
 
 func _ready() -> void:
-	renderer_name = str(ProjectSettings.get_setting("rendering/renderer/rendering_method", "mobile"))
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	renderer_name = RenderingServer.get_current_rendering_method()
 	if FileAccess.file_exists(VAULT_PATH):
 		_load()
 	else:
 		device_tier = auto_detect()
-		current_preset = _tier_to_preset(device_tier)
-		current_config = PRESETS[current_preset].duplicate(true)
+		current_preset = tier_to_preset(device_tier)
+		current_config = Matrix.preset(current_preset)
 		save()
-	_apply_viewport(current_config)
-	graphics_changed.emit(current_preset, current_config)
+	_refresh.call_deferred()
 
-func _tier_to_preset(tier: String) -> String:
-	match tier:
-		"low": return "potato"
-		"mid": return "balanced"
-		"high": return "high"
-		"ultra": return "ultra"
-		_: return "balanced"
+func tier_to_preset(tier: String) -> String:
+	return {"low": "potato", "entry": "low", "mid": "balanced", "high": "high"}.get(tier, "balanced")
 
 func auto_detect() -> String:
 	var cores: int = OS.get_processor_count()
@@ -95,10 +47,10 @@ func auto_detect() -> String:
 	var is_gl: bool = rend == "gl_compatibility" or adapter.contains("adreno 3") or adapter.contains("mali-4")
 	if cores <= 3 or low_mem or small_screen or is_gl:
 		return "low"
-	if cores <= 6 or mid_mem or screen_px < 2073600:
+	if mid_mem:
+		return "entry"
+	if cores <= 6 or screen_px < 2073600:
 		return "mid"
-	if cores >= 8 and mem_mb >= 6000 and not small_screen:
-		return "high"
 	return "high"
 
 func _get_memory_mb() -> float:
@@ -128,115 +80,132 @@ func _get_screen_pixels() -> int:
 	return sz.x * sz.y
 
 func _load() -> void:
-	var f := FileAccess.open(VAULT_PATH, FileAccess.READ)
-	if f == null:
-		return
-	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	f.close()
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return
-	var d: Dictionary = parsed as Dictionary
-	device_tier = str(d.get("device_tier", d.get("tier", "mid")))
-	renderer_name = str(d.get("renderer", renderer_name))
-	current_preset = str(d.get("preset", "balanced")).to_lower()
-	if not PRESETS.has(current_preset):
-		current_preset = "balanced"
-	var base: Dictionary = PRESETS[current_preset].duplicate(true)
-	var saved: Variant = d.get("config", null)
-	if typeof(saved) == TYPE_DICTIONARY:
-		for k in (saved as Dictionary).keys():
-			base[k] = (saved as Dictionary)[k]
-	var custom: Variant = d.get("custom", null)
-	if typeof(custom) == TYPE_DICTIONARY:
-		for k in (custom as Dictionary).keys():
-			base[k] = (custom as Dictionary)[k]
-	current_config = base
-	_loaded = true
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(VAULT_PATH))
+	var data: Dictionary = parsed if typeof(parsed) == TYPE_DICTIONARY else {}
+	device_tier = str(data.get("device_tier", data.get("tier", "mid")))
+	var loaded: Dictionary = Matrix.load_vault(data)
+	current_preset = loaded["preset"]
+	current_config = loaded["config"]
 
 func save() -> void:
 	DirAccess.make_dir_recursive_absolute(VAULT_PATH.get_base_dir())
 	var f := FileAccess.open(VAULT_PATH, FileAccess.WRITE)
 	if f == null:
 		return
-	var data := {
-		"preset": current_preset,
-		"device_tier": device_tier,
-		"renderer": renderer_name,
-		"config": current_config,
-		"auto_detected": _loaded == false
-	}
-	f.store_string(JSON.stringify(data, "\t"))
+	f.store_string(JSON.stringify({"schema": Matrix.SCHEMA, "preset": current_preset,
+		"device_tier": device_tier, "config": current_config}, "\t"))
 	f.close()
 
 func get_preset_list() -> PackedStringArray:
-	return PackedStringArray(["potato", "balanced", "high", "ultra"])
+	return PackedStringArray(Matrix.PRESET_NAMES)
 
+## The config in force: saved choices, thermal throttling and derived values.
 func get_config() -> Dictionary:
-	return current_config.duplicate(true)
+	var cfg: Dictionary = Matrix.throttle(current_config, _governor.thermal_level)
+	cfg.merge(Matrix.derive(cfg), true)
+	return cfg
 
 func get_preset_config(name: String) -> Dictionary:
-	if PRESETS.has(name):
-		return (PRESETS[name] as Dictionary).duplicate(true)
-	return PRESETS["balanced"].duplicate(true)
+	return Matrix.preset(name)
 
 func apply_preset(name: String) -> void:
 	var key := name.to_lower()
-	if not PRESETS.has(key):
+	if not Matrix.PRESET_NAMES.has(key):
 		return
 	current_preset = key
-	current_config = (PRESETS[key] as Dictionary).duplicate(true)
-	_apply_viewport(current_config)
+	current_config = Matrix.preset(key)
+	_commit()
+
+## Overrides individual settings on top of the current ones. `base_preset` is
+## the preset the choices started from.
+func apply_custom(cfg: Dictionary, base_preset: String = "") -> void:
+	var merged: Dictionary = current_config.duplicate()
+	merged.merge(cfg, true)
+	if Matrix.PRESET_NAMES.has(base_preset):
+		current_preset = base_preset
+	current_config = Matrix.sanitize(merged, current_preset)
+	_commit()
+
+## True when the saved renderer choice needs a restart to take effect.
+func restart_required() -> bool:
+	var choice: String = current_config.get("renderer", "auto")
+	if choice == "auto" or renderer_name == "" or renderer_name == "dummy":
+		return false
+	return renderer_name != ("mobile" if choice == "mobile" else "gl_compatibility")
+
+## Measures the current scene uncapped and suggests a preset.
+func run_benchmark(seconds: float = 3.0) -> Dictionary:
+	_benchmarking = true
+	Engine.max_fps = 0
+	_set_vsync(0)
+	var frames := Engine.get_frames_drawn()
+	var started := Time.get_ticks_usec()
+	await get_tree().create_timer(seconds, true, false, true).timeout
+	var elapsed: float = maxf((Time.get_ticks_usec() - started) / 1000000.0, 0.001)
+	var fps: float = (Engine.get_frames_drawn() - frames) / elapsed
+	_benchmarking = false
+	_apply_engine(get_config())
+	return {"fps": fps, "preset": Governor.recommend(fps, current_preset)}
+
+func _commit() -> void:
 	save()
-	graphics_changed.emit(current_preset, current_config)
+	_write_renderer_override()
+	_refresh()
 
-func apply_custom(cfg: Dictionary) -> void:
-	for k in cfg.keys():
-		current_config[k] = cfg[k]
-	current_preset = _find_closest_preset(current_config)
-	_apply_viewport(current_config)
-	save()
-	graphics_changed.emit(current_preset, current_config)
+func _refresh() -> void:
+	var saved: Dictionary = current_config
+	_governor.configure(int(saved["target_fps"]), float(saved["render_scale"]),
+		saved["dynamic_res"], saved["thermal_guard"])
+	var cfg: Dictionary = get_config()
+	_apply_engine(cfg)
+	graphics_changed.emit(current_preset, cfg)
 
-func _find_closest_preset(cfg: Dictionary) -> String:
-	var best := "balanced"
-	var best_diff := 1e20
-	for p in PRESETS.keys():
-		var diff := 0.0
-		var pc: Dictionary = PRESETS[p]
-		for k in pc.keys():
-			if cfg.has(k):
-				var a: Variant = cfg[k]
-				var b: Variant = pc[k]
-				if typeof(a) == TYPE_FLOAT or typeof(a) == TYPE_INT:
-					diff += absf(float(a) - float(b)) * 0.1
-				elif str(a) != str(b):
-					diff += 1.0
-		if diff < best_diff:
-			best_diff = diff
-			best = str(p)
-	return best
+func _process(delta: float) -> void:
+	if _benchmarking or DisplayServer.get_name() == "headless" or get_tree().paused:
+		return
+	_sample_time += delta
+	if _sample_time < 1.0:
+		return
+	_sample_time = 0.0
+	if not DisplayServer.window_is_focused():
+		return
+	var level: int = _governor.thermal_level
+	_governor.sample(Engine.get_frames_per_second())
+	get_viewport().scaling_3d_scale = _governor.scale
+	if _governor.thermal_level != level:
+		var cfg: Dictionary = get_config()
+		_apply_engine(cfg)
+		graphics_changed.emit(current_preset, cfg)
 
-func _apply_viewport(cfg: Dictionary) -> void:
+func _apply_engine(cfg: Dictionary) -> void:
+	Engine.max_fps = int(cfg["target_fps"])
 	var vp: Viewport = get_viewport()
-	if vp != null:
-		var rs: float = clampf(float(cfg.get("render_scale", 1.0)), 0.7, 1.0)
-		vp.scaling_3d_scale = rs
-		var msaa: int = int(cfg.get("msaa", 1))
-		var mode: int = 0
-		match msaa:
-			0: mode = Viewport.MSAA_DISABLED
-			1: mode = Viewport.MSAA_2X
-			2: mode = Viewport.MSAA_4X
-			3: mode = Viewport.MSAA_8X
-			4: mode = Viewport.MSAA_8X
-			_: mode = Viewport.MSAA_4X
-		vp.msaa_3d = mode
-		vp.use_taa = false
-	var vsync: int = int(cfg.get("vsync", 1))
-	if not OS.has_feature("dedicated_server") and DisplayServer.get_name() != "headless":
-		var vsync_mode: int = DisplayServer.VSYNC_ENABLED if vsync != 0 else DisplayServer.VSYNC_DISABLED
-		if DisplayServer.window_get_vsync_mode(0) != vsync_mode:
-			DisplayServer.window_set_vsync_mode(vsync_mode)
-	var atlas: int = int(cfg.get("shadow_atlas", 2048))
-	if RenderingServer.has_method("directional_shadow_atlas_set_size"):
-		RenderingServer.directional_shadow_atlas_set_size(atlas, true)
+	vp.scaling_3d_scale = _governor.scale
+	vp.msaa_3d = Matrix.msaa_mode(cfg["msaa"])
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if cfg["fxaa"] else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.use_taa = false
+	_set_vsync(int(cfg["vsync"]))
+	RenderingServer.directional_shadow_atlas_set_size(int(cfg["shadow_atlas"]), true)
+	var filters := [RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_HIGH]
+	RenderingServer.directional_soft_shadow_filter_set_quality(filters[int(cfg["shadow_filter"])])
+	var sfx: Node = get_node_or_null("/root/Sfx")
+	if sfx != null:
+		sfx.call("set_voice_count", int(cfg["audio_voices"]))
+
+func _set_vsync(vsync: int) -> void:
+	if OS.has_feature("dedicated_server") or DisplayServer.get_name() == "headless":
+		return
+	var mode: int = DisplayServer.VSYNC_ENABLED if vsync != 0 else DisplayServer.VSYNC_DISABLED
+	if DisplayServer.window_get_vsync_mode(0) != mode:
+		DisplayServer.window_set_vsync_mode(mode)
+
+func _write_renderer_override() -> void:
+	var text: String = Matrix.renderer_override(current_config["renderer"])
+	if text == "":
+		if FileAccess.file_exists(OVERRIDE_PATH):
+			DirAccess.remove_absolute(OVERRIDE_PATH)
+		return
+	var f := FileAccess.open(OVERRIDE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(text)
+		f.close()
