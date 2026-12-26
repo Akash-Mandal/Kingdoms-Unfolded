@@ -63,6 +63,16 @@ func slope(wx: float, wz: float) -> float:
 	var dz: float = height(wx, wz + spacing) - height(wx, wz - spacing)
 	return Vector2(dx, dz).length() / (2.0 * spacing)
 
+## Ground a building can stand on: dry, not too steep, below the summits.
+func is_buildable(wx: float, wz: float) -> bool:
+	if absf(wx) > half - 8.0 or absf(wz) > half - 8.0:
+		return false
+	for offset: Vector2 in [Vector2.ZERO, Vector2(3, 0), Vector2(-3, 0), Vector2(0, 3), Vector2(0, -3)]:
+		if is_water(wx + offset.x, wz + offset.y):
+			return false
+	var y := height(wx, wz)
+	return y >= SEA_Y + 0.1 and y < snow_line * 0.68 and slope(wx, wz) < 0.55
+
 ## Index into SURFACES.
 func surface(wx: float, wz: float) -> int:
 	if is_water(wx, wz):

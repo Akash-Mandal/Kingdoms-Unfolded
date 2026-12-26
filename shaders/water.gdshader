@@ -18,7 +18,9 @@ void fragment() {
 	float a = sin(dot(p, vec2(0.31, 0.17)) + TIME * 1.3);
 	float b = sin(dot(p, vec2(-0.19, 0.43)) + TIME * 1.7);
 	float c = sin(dot(p, vec2(0.83, -0.61)) + TIME * 2.3);
-	vec3 n = normalize(vec3((a * 0.05 + c * 0.03) * wave, 1.0, (b * 0.05 - c * 0.02) * wave));
+	// Calm with distance, or the regular ripples show as stripes.
+	float swell = wave * mix(1.0, 0.12, smoothstep(40.0, 420.0, length(VERTEX)));
+	vec3 n = normalize(vec3((a * 0.05 + c * 0.03) * swell, 1.0, (b * 0.05 - c * 0.02) * swell));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	float foam = smoothstep(0.09, 0.0, d) * (0.55 + 0.45 * sin(dot(p, vec2(0.9, 0.7)) + TIME * 2.0));
 	ALBEDO = mix(mix(shallow, deep, sqrt(d)), vec3(0.92, 0.95, 0.96), foam);

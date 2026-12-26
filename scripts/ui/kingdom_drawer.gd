@@ -19,7 +19,7 @@ const TABS: Array[Dictionary] = [
 	{"id": "saves", "label": "💾 Saves"},
 ]
 
-const ECON_IDS := ["house","farm","mill","bakery","granary","market","sawmill","fishery","apiary","windmill","guild_hall","trading_post"]
+const ECON_IDS := ["house","farm","mill","bakery","granary","market","sawmill","fishery","apiary","windmill","guild_hall","trading_post","quarry","iron_mine","saltworks"]
 const MIL_IDS := ["barracks","archery_range","stable","siege_workshop","walls","watchtower","garrison","drydock","armory","war_college"]
 const CIVIC_IDS := ["school","library","town_hall","courthouse","hospital","tavern","bathhouse","festival_ground","park"]
 const REL_IDS := ["chapel","temple","monastery","shrine","cathedral","pilgrim_rest"]
@@ -208,7 +208,7 @@ func _building_category(id: String) -> String:
 func _render_build() -> void:
 	var filter_row := UITheme.hbox(6)
 	_body.add_child(filter_row)
-	for cat in [["all", "All (40)"], ["economy", "Economy"], ["military", "Military"], ["civic", "Civic"], ["religious", "Religious"], ["special", "Special"]]:
+	for cat in [["all", "All (%d)" % Catalog.building_ids().size()], ["economy", "Economy"], ["military", "Military"], ["civic", "Civic"], ["religious", "Religious"], ["special", "Special"]]:
 		var cid: String = cat[0]
 		var fb := UITheme.make_button(cat[1], "gold" if _build_cat == cid else "ghost", Vector2(96, 38), 13)
 		fb.pressed.connect(func() -> void:

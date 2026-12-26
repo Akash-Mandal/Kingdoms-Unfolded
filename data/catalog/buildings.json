@@ -398,5 +398,8 @@
 		"prod": { "flour": 5 },
 		"cons": { "grain": 5 },
 		"capacity": {}
-	}
+	},
+	{"id": "quarry", "name": "Quarry", "icon": "⛏", "cost": {"wood": 14, "gold": 6}, "size": {"w": 2, "d": 2}, "prod": {"stone": 7}, "cons": {}, "capacity": {}},
+	{"id": "iron_mine", "name": "Iron Mine", "icon": "⚒", "cost": {"wood": 20, "stone": 8, "gold": 10}, "size": {"w": 2, "d": 2}, "prod": {"iron": 5}, "cons": {"food": 1}, "capacity": {}},
+	{"id": "saltworks", "name": "Saltworks", "icon": "🧂", "cost": {"wood": 12, "stone": 4}, "size": {"w": 2, "d": 2}, "prod": {"food": 3, "gold": 3}, "cons": {}, "capacity": {}}
 ]

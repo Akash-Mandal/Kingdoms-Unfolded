@@ -74,6 +74,8 @@ func _ready() -> void:
 			_build_mgr.place_failed.connect(_on_place_failed)
 		if _build_mgr.has_signal("placement_changed") and not _build_mgr.placement_changed.is_connected(_on_placement_changed):
 			_build_mgr.placement_changed.connect(_on_placement_changed)
+		if _build_mgr.has_signal("site_changed") and not _build_mgr.site_changed.is_connected(_on_site_changed):
+			_build_mgr.site_changed.connect(_on_site_changed)
 	_build_hud()
 	_connect_signals()
 	_update_all()
@@ -319,7 +321,7 @@ func _build_hud() -> void:
 	var qb_row := UITheme.hbox(6)
 	qb_sc.add_child(qb_row)
 
-	var all_build_btn := UITheme.make_button("🏗 Build (40)", "gold", Vector2(126, 48), 14)
+	var all_build_btn := UITheme.make_button("🏗 Build (%d)" % Catalog.building_ids().size(), "gold", Vector2(126, 48), 14)
 	all_build_btn.pressed.connect(func() -> void: _open_drawer("build"))
 	qb_row.add_child(all_build_btn)
 
@@ -465,6 +467,35 @@ func _on_placement_changed(id: String) -> void:
 	if _place_banner != null:
 		_place_banner.visible = (id != "")
 	_update_build_buttons_immediate()
+
+## Says how the ground under the ghost suits the building.
+func _on_site_changed(site: Dictionary) -> void:
+	if _selected_id == "" or _place_label == null:
+		return
+	var def: Dictionary = Catalog.get_building(_selected_id)
+	var title := "%s %s" % [str(def.get("icon", "🏠")), str(def.get("name", _selected_id))]
+	var note := str(site["note"])
+	var percent: int = roundi((float(site["mult"]) - 1.0) * 100.0)
+	if note == "":
+		_place_label.text = "%s (%s) · tap or drag to place" % [title, _cost_tooltip(_selected_id)]
+	elif float(site["mult"]) <= 0.0:
+		_place_label.text = "%s · %s — see the map" % [title, note]
+	else:
+		_place_label.text = "%s · %s%s" % [title, note, " %+d%%" % percent if percent != 0 else ""]
+	var colour: Color = UITheme.TEXT_MAIN if note == "" or percent == 0 else (UITheme.GREEN.lightened(0.3) if percent > 0 else UITheme.RED.lightened(0.4))
+	_place_label.add_theme_color_override("font_color", colour)
+
+## A found site: its story, and what it gave.
+func show_discovery(site: Dictionary) -> void:
+	_event_title.text = "🧭 %s" % str(site["name"])
+	_event_body.text = str(site["text"])
+	for c in _event_choices.get_children():
+		c.queue_free()
+	var btn := UITheme.make_button("Claim  (%s)" % _fmt_effects(site["reward"]), "gold", Vector2(0, 48), 14)
+	btn.pressed.connect(func() -> void: _event_modal.visible = false)
+	_event_choices.add_child(btn)
+	_event_modal.visible = true
+	_sfx("coin", 1.05)
 
 func _cost_tooltip(id: String) -> String:
 	var def: Dictionary = Catalog.get_building(id) if Catalog != null else {}

@@ -8,6 +8,8 @@ var _hemi: DirectionalLight3D
 var _env: Environment
 var _terrain: Node3D
 var _rig: Node
+var _archipelago: Node3D
+var _landmarks: Node3D
 var _build_mgr: Node3D
 var _weather: Node
 var _npc_mgr: Node3D
@@ -200,6 +202,8 @@ func _show_start_screen() -> void:
 func _on_start_requested(cfg: Dictionary) -> void:
 	Game.apply_start_config(cfg)
 	_sync_world()
+	if _build_mgr != null:
+		_build_mgr.call("clear_buildings")
 	if _camera != null and "auto_orbit" in _camera:
 		_camera.set("auto_orbit", false)
 		if _camera.has_method("focus_on"):
@@ -237,6 +241,9 @@ func _sync_world() -> void:
 		_terrain.set("territory", wanted[1])
 		_terrain.set("version", wanted[2])
 		_terrain.call("build_terrain")
+	_terrain.call("survey", Diplomacy.kingdom_ids().size())
+	_archipelago.call("rebuild")
+	_landmarks.call("rebuild")
 	if _rig != null:
 		_rig.call("sync_season")
 	if _camera != null and _camera.has_method("set_world_extent"):
@@ -303,6 +310,22 @@ func _build_terrain_sync() -> void:
 	terrain.set("version", Game.terrain_version)
 	add_child(terrain)
 	_terrain = terrain
+	terrain.call("survey", Diplomacy.kingdom_ids().size())
+	_archipelago = Node3D.new()
+	_archipelago.name = "Archipelago"
+	_archipelago.set_script(load("res://scripts/world/archipelago.gd"))
+	add_child(_archipelago)
+	_archipelago.call("setup", terrain)
+	_archipelago.call("rebuild")
+	_landmarks = Node3D.new()
+	_landmarks.name = "Landmarks"
+	_landmarks.set_script(load("res://scripts/world/landmarks.gd"))
+	add_child(_landmarks)
+	_landmarks.call("setup", terrain, _camera)
+	_landmarks.call("rebuild")
+	_landmarks.connect("discovered", func(site: Dictionary) -> void:
+		if _hud != null and is_instance_valid(_hud):
+			_hud.call("show_discovery", site))
 	if _camera != null and _camera.has_method("set_world_extent"):
 		_camera.call("set_world_extent", terrain.call("half_extent"))
 
@@ -403,6 +426,11 @@ func _build_camera_ui() -> void:
 	dock.set_script(load("res://scripts/ui/camera_dock.gd"))
 	add_child(dock)
 	dock.call("setup", _camera, _build_mgr, _npc_mgr)
+	var map := CanvasLayer.new()
+	map.name = "WorldMap"
+	map.set_script(load("res://scripts/ui/world_map.gd"))
+	add_child(map)
+	map.call("setup", _terrain, _camera, _archipelago)
 	_camera.connect("mode_changed", _on_camera_mode_changed)
 
 ## Photo mode shows only the world.

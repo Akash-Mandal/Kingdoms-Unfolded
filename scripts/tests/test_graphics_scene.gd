@@ -58,11 +58,11 @@ func _check_world() -> void:
 	_expect(not sun.shadow_enabled, "potato has no shadows")
 	_expect(agents.get("MAX_TIER_A") == 50, "potato npc cap")
 	_expect(terrain.get("TREE_COUNT") == 54, "potato flora")
-	_expect(cam.far == 460.0, "potato draw distance")
+	_expect(terrain.get("_view_far") == 460.0, "potato draw distance")
 	_gs.call("apply_preset", "max")
 	_expect(sun.shadow_enabled and sun.light_angular_distance > 0.0, "max has PCSS shadows")
 	_expect(agents.get("MAX_TIER_A") == 2000 and terrain.get("TREE_COUNT") == 540, "max counts")
-	_expect(cam.far == 900.0, "max draw distance")
+	_expect(terrain.get("_view_far") == 900.0 and cam.far > 3000.0, "max draw distance")
 	var rain: CPUParticles3D = _main.get_node("Weather/RainParticles")
 	_expect(rain.amount == 300, "max particle count")
 	_sections += 1

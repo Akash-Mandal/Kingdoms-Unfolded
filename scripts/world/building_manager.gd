@@ -7,6 +7,8 @@ extends Node3D
 signal place_failed(reason: String)
 signal ghost_update(pos: Variant, can_afford: bool)
 signal placement_changed(id: String)
+## How the spot under the ghost suits the building: {mult, note}.
+signal site_changed(bonus: Dictionary)
 ## A tap on the world. info: {kind: "citizen"|"building", name, detail, id, pos}, or empty for bare ground.
 signal entity_tapped(info: Dictionary)
 
@@ -24,6 +26,7 @@ var selected_id: String = "":
 		if id != selected_id:
 			_ghost_pos = null
 			_ghost_held = false
+			_shown_site = {}
 		selected_id = id
 var _terrain: Node3D
 var _camera: Camera3D
@@ -42,6 +45,8 @@ var _ghost_mat_bad: StandardMaterial3D
 
 var _ghost_pos: Variant = null  # Vector3 chosen by touch, or null
 var _ghost_held := false  # true while touch, not the mouse, positions the ghost
+var _shown_site: Dictionary = {}
+var _landmark_volumes := 0
 var _clear_volumes: Array[Vector4] = []  # x, z, radius, roof height
 
 func setup(terrain: Node3D, camera: Camera3D) -> void:
@@ -56,9 +61,11 @@ func setup(terrain: Node3D, camera: Camera3D) -> void:
 	if _terrain != null and not _terrain.is_inside_tree():
 		await _terrain.ready
 	_build_royal_keep_landmark()
+	_landmark_volumes = _clear_volumes.size()
 	_restore_saved()
 
 func _restore_saved() -> void:
+	clear_buildings()
 	for entry in Game.placed_buildings:
 		var id: String = str(entry.get("id", ""))
 		var x: float = float(entry.get("x", 0.0))
@@ -66,6 +73,15 @@ func _restore_saved() -> void:
 		if id != "":
 			_spawn(id, Vector3(x, 0, z), false, false, false)
 	_recompute()
+
+## Removes every placed building's visuals, for a new or loaded kingdom.
+func clear_buildings() -> void:
+	for n in _placed:
+		if is_instance_valid(n):
+			n.free()
+	_placed.clear()
+	_spinners = _spinners.filter(func(s: Variant) -> bool: return is_instance_valid(s))
+	_clear_volumes.resize(_landmark_volumes)
 
 func _process(delta: float) -> void:
 	for sp in _spinners:
@@ -130,7 +146,10 @@ func _place_at(screen_pos: Vector2) -> void:
 		place_failed.emit("Aim at open terrain to place")
 		return
 	var wp: Vector3 = world_pos as Vector3
-	if not _on_buildable_ground(wp):
+	var site := _site_bonus(selected_id, wp)
+	if float(site["mult"]) <= 0.0:
+		place_failed.emit(str(site["note"]))
+	elif not _on_buildable_ground(wp):
 		place_failed.emit("Cannot build on water or steep ground")
 	elif not can_afford(selected_id):
 		place_failed.emit("Not enough resources")
@@ -159,6 +178,11 @@ func pick_at(screen_pos: Vector2) -> Dictionary:
 		if ag != null:
 			return {"kind": "citizen", "id": ag.id, "name": ag.agent_name, "detail": ag.job.capitalize(), "pos": ag.pos}
 	var wp: Variant = _ray_to_terrain(screen_pos)
+	var rivals: Node = get_parent().get_node_or_null("Archipelago") if get_parent() != null else null
+	if rivals != null and (wp == null or _is_open_sea(wp)):
+		var isle: Dictionary = rivals.call("pick", _camera, screen_pos)
+		if not isle.is_empty():
+			return rivals.call("describe", isle)
 	if wp == null:
 		return {}
 	var at: Vector3 = wp as Vector3
@@ -175,7 +199,16 @@ func pick_at(screen_pos: Vector2) -> Dictionary:
 		return {}
 	var bid := str(best.get("building_id"))
 	var def: Dictionary = Catalog.get_building(bid) if Catalog != null else {}
-	return {"kind": "building", "id": bid, "name": str(def.get("name", bid.capitalize())), "detail": "Building", "pos": best.global_position}
+	return {"kind": "building", "id": bid, "name": str(def.get("name", bid.capitalize())), "detail": _site_text(best.get_meta("site", {})), "pos": best.global_position}
+
+func _is_open_sea(at: Vector3) -> bool:
+	return _terrain_ground_height(at.x, at.z) < 0.75
+
+func _site_text(site: Dictionary) -> String:
+	if str(site.get("note", "")) == "":
+		return "Building"
+	var percent: int = roundi((float(site["mult"]) - 1.0) * 100.0)
+	return "%s %+d%%" % [site["note"], percent] if percent != 0 else str(site["note"])
 
 ## Lowest height the camera may have at (x, z) to stay above nearby roofs.
 func clearance_height(x: float, z: float) -> float:
@@ -270,7 +303,11 @@ func _update_ghost(world_pos: Variant) -> void:
 	_ghost_root.visible = true
 	var gy := _terrain_ground_height(wp.x, wp.z)
 	_ghost_root.global_position = Vector3(wp.x, gy, wp.z)
-	var ok := can_afford(selected_id) and _has_space(wp) and _on_buildable_ground(wp)
+	var site := _site_bonus(selected_id, wp)
+	if site != _shown_site:
+		_shown_site = site
+		site_changed.emit(site)
+	var ok := can_afford(selected_id) and _has_space(wp) and _on_buildable_ground(wp) and float(site["mult"]) > 0.0
 	var mat := _ghost_mat_ok if ok else _ghost_mat_bad
 	_ghost_ring.material_override = mat
 	_ghost_box.material_override = mat
@@ -280,6 +317,11 @@ func _on_buildable_ground(pos: Vector3) -> bool:
 	if _terrain != null and is_instance_valid(_terrain) and _terrain.has_method("is_buildable"):
 		return _terrain.call("is_buildable", pos.x, pos.z)
 	return pos.y >= 0.85
+
+func _site_bonus(id: String, pos: Vector3) -> Dictionary:
+	if _terrain != null and _terrain.has_method("site_bonus"):
+		return _terrain.call("site_bonus", id, pos.x, pos.z)
+	return {"mult": 1.0, "note": ""}
 
 func can_afford(id: String) -> bool:
 	if Catalog == null or id.strip_edges() == "":
@@ -303,7 +345,7 @@ func _has_space(pos: Vector3) -> bool:
 	return true
 
 func try_place(id: String, pos: Vector3) -> bool:
-	if not can_afford(id) or not _has_space(pos) or not _on_buildable_ground(pos):
+	if not can_afford(id) or not _has_space(pos) or not _on_buildable_ground(pos) or float(_site_bonus(id, pos)["mult"]) <= 0.0:
 		return false
 	var def: Dictionary = Catalog.get_building(id)
 	var cost: Dictionary = def.get("cost", {})
@@ -328,6 +370,7 @@ func _spawn(id: String, pos: Vector3, record: bool, recompute: bool, animate: bo
 	node.position = Vector3(pos.x, h, pos.z)
 	add_child(node)
 	node.set("building_id", id)
+	node.set_meta("site", _site_bonus(id, node.position))
 	if _terrain != null and _terrain.has_method("clear_vegetation"):
 		_terrain.call("clear_vegetation", node.position, 6.0)
 	var visual := _build_building_visual(id)
@@ -359,8 +402,9 @@ func _recompute() -> void:
 			continue
 		var bid: String = str(n.get("building_id"))
 		var def: Dictionary = Catalog.get_building(bid)
+		var yield_mult: float = (n.get_meta("site", {"mult": 1.0}) as Dictionary)["mult"]
 		for key in def.get("prod", {}):
-			prod[key] = float(prod.get(key, 0.0)) + float(def["prod"][key])
+			prod[key] = float(prod.get(key, 0.0)) + float(def["prod"][key]) * yield_mult
 		for key in def.get("cons", {}):
 			cons[key] = float(cons.get(key, 0.0)) + float(def["cons"][key])
 		for key in def.get("capacity", {}):
@@ -525,6 +569,15 @@ func _build_building_visual(id: String) -> Node3D:
 			_add_box(root, Vector3(4.6, 2.8, 3.6), Vector3(0, 1.55, 0), Color(0.58, 0.44, 0.28) if id != "armory" else Color(0.50, 0.50, 0.54), "barn_" + id)
 			_add_part(root, FT_DIR + "roof-gable.glb", Vector3(0, 2.95, 0), Vector3.ZERO, Vector3(4.4, 3.0, 3.8))
 			_add_part(root, FT_DIR + "cart-high.glb", Vector3(2.7, 0.2, 1.5), Vector3(0, -40, 0), Vector3(2.2, 2.2, 2.2))
+		"quarry", "iron_mine", "saltworks":
+			var tone := {"quarry": Color(0.70, 0.68, 0.63), "iron_mine": Color(0.48, 0.33, 0.25), "saltworks": Color(0.93, 0.93, 0.90)}[id] as Color
+			_add_cyl(root, 3.9, 4.3, 0.3, Vector3(0, 0.12, 0), tone.darkened(0.15), "pit_" + id, 9)
+			for k in 5:
+				var a := k * 1.25 + 0.4
+				_add_box(root, Vector3(1.3, 0.8 + 0.25 * (k % 3), 1.1), Vector3(cos(a) * 2.7, 0.55, sin(a) * 2.7), tone, "ore_" + id)
+			_add_box(root, Vector3(2.4, 2.0, 2.0), Vector3(-0.4, 1.2, -0.6), Color(0.50, 0.38, 0.25), "shed_wood")
+			_add_part(root, FT_DIR + "roof-gable.glb", Vector3(-0.4, 2.2, -0.6), Vector3.ZERO, Vector3(2.7, 2.2, 2.3))
+			_add_part(root, FT_DIR + "cart.glb", Vector3(1.6, 0.25, 1.4), Vector3(0, 30, 0), Vector3(2.0, 2.0, 2.0))
 		"barracks", "garrison", "archery_range", "war_college":
 			_add_box(root, Vector3(6.2, 0.3, 6.2), Vector3(0, 0.15, 0), Color(0.50, 0.48, 0.44), "pad")
 			_add_part(root, CS_DIR + "tower-square-base.glb", Vector3(0, 0.25, 0), Vector3.ZERO, Vector3(4.4, 3.0, 4.4))

@@ -30,6 +30,8 @@ const PHOTO_MIN_PITCH := 0.06
 const WORLD_LIMIT := 210.0
 const SOFT_EDGE := 40.0
 const SEA_Y := 0.75
+## Far enough for the rival islands; the draw-distance setting limits trees and buildings instead.
+const HORIZON := 4200.0
 
 const GROUND_CLEARANCE := 3.0
 const PHOTO_CLEARANCE := 1.2
@@ -106,19 +108,13 @@ func _ready() -> void:
 	_tracker.placement_moved.connect(func(pos: Vector2) -> void: placement_moved.emit(_ghost_point(pos)))
 	_tracker.placement_released.connect(_on_placement_released)
 	_tracker.placement_aborted.connect(func() -> void: placement_aborted.emit())
-	# Graphics changes arrive through main.gd, which calls apply_graphics().
-	var gs: Node = get_node_or_null("/root/GraphicsSettings")
-	if gs != null and gs.has_method("get_config"):
-		apply_graphics(gs.call("get_config") as Dictionary)
+	far = HORIZON
 	update_camera()
 
 func _notification(what: int) -> void:
 	# The OS does not send releases for touches it takes away.
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_drop_pointers()
-
-func apply_graphics(cfg: Dictionary) -> void:
-	far = float(cfg.get("camera_far", 640.0))
 
 # ───────── Public API ─────────
 

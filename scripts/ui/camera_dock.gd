@@ -36,6 +36,12 @@ class DockButton extends Button:
 				draw_arc(c, 19.0, 0.0, TAU, 40, UITheme.GOLD_DIM, 1.5, true)
 				draw_colored_polygon(PackedVector2Array([c + up * 16.0, c + side, c - side]), UITheme.RED.lightened(0.15))
 				draw_colored_polygon(PackedVector2Array([c - up * 16.0, c - side, c + side]), ink)
+			"map":
+				for i in 3:
+					var x := c.x - 15.0 + i * 10.0
+					var dip := 3.0 if i == 1 else -3.0
+					draw_polyline(PackedVector2Array([Vector2(x, c.y - 10 - dip), Vector2(x + 10, c.y - 10 + dip), Vector2(x + 10, c.y + 10 + dip), Vector2(x, c.y + 10 - dip), Vector2(x, c.y - 10 - dip)]), ink, 2.0, true)
+				draw_circle(c + Vector2(4, -1), 3.0, UITheme.RED.lightened(0.15))
 			"photo":
 				draw_rect(Rect2(c - Vector2(14, 8), Vector2(28, 19)), ink, false, 2.0)
 				draw_rect(Rect2(c - Vector2(5, 13), Vector2(10, 5)), ink)
@@ -75,6 +81,10 @@ func _build() -> void:
 	_compass = _dock_button("compass", "Face north", func() -> void: _camera.call("reset_north"))
 	_dock_button("photo", "Photo mode", func() -> void: _camera.call("set_photo", true))
 	_dock_button("controls", "Camera & controls", _open_controls)
+	_dock_button("map", "World map", func() -> void:
+		var map := get_parent().get_node_or_null("WorldMap")
+		if map != null:
+			map.call("open"))
 
 	_chip = PanelContainer.new()
 	_chip.offset_left = 12.0 + float(insets["left"])
@@ -167,7 +177,13 @@ func _on_entity_tapped(info: Dictionary) -> void:
 func _on_chip_action() -> void:
 	if _info.is_empty():
 		return
-	if str(_info["kind"]) != "citizen":
+	if str(_info["kind"]) == "rival":
+		if int(_camera.get("mode")) == CameraController.Mode.OBSERVE_RIVAL:
+			_camera.call("set_free")
+			_camera.call("focus_on", Vector3(0, 3.5, 0), 60.0)
+		else:
+			get_parent().get_node("WorldMap").call("visit", str(_info["id"]))
+	elif str(_info["kind"]) != "citizen":
 		_camera.call("focus_on", _info["pos"], FOCUS_DIST)
 	elif int(_camera.get("mode")) == CameraController.Mode.FOLLOW_SELECTED:
 		_camera.call("set_free")
@@ -195,11 +211,21 @@ func _refresh_action() -> void:
 	var citizen := str(_info["kind"]) == "citizen"
 	var following := int(_camera.get("mode")) == CameraController.Mode.FOLLOW_SELECTED
 	_chip_action.text = ("Following" if following else "Follow") if citizen else "Focus"
+	if str(_info["kind"]) == "rival":
+		_chip_action.text = "Go home" if int(_camera.get("mode")) == CameraController.Mode.OBSERVE_RIVAL else "Visit"
 	UITheme.restyle_button(_chip_action, "gold" if following else "primary")
 
 func _on_mode_changed(mode: int) -> void:
 	var photo := mode == CameraController.Mode.PHOTO
 	_dock.visible = not photo
+	# Visiting a rival shows who they are and the way home.
+	if mode == CameraController.Mode.OBSERVE_RIVAL:
+		var archipelago := get_parent().get_node_or_null("Archipelago")
+		var rival: Dictionary = archipelago.call("nearest_info", _camera.get("_target_goal")) if archipelago != null else {}
+		if not rival.is_empty():
+			_on_entity_tapped(rival)
+	elif not _info.is_empty() and str(_info["kind"]) == "rival":
+		_info = {}
 	_photo_bar.visible = photo
 	_chip.visible = not photo and not _info.is_empty()
 	UITheme.restyle_button(_drift_btn, "ghost")

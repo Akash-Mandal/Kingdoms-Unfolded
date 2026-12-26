@@ -113,6 +113,7 @@ func reset() -> void:
 	game_over_result = {}
 	_miserable_streak = 0
 	scenario_start_turn = 0
+	story_flags = {}
 	terrain_version = 2
 	events.clear()
 	placed_buildings.clear()

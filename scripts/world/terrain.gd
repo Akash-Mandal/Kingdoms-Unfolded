@@ -5,6 +5,7 @@ signal world_built
 
 const Generator := preload("res://scripts/world/gen/world_generator.gd")
 const HeightField := preload("res://scripts/world/gen/height_field.gd")
+const Atlas := preload("res://scripts/world/gen/atlas.gd")
 const Mesher := preload("res://scripts/world/gen/terrain_mesher.gd")
 
 const CHUNK := 64 # Cells per chunk side.
@@ -30,6 +31,9 @@ var world_seed := 0
 var territory := "medium"
 var version := 2
 var world: Generator.World
+var atlas: Atlas
+## Rival islands; answers for ground beyond the generated square.
+var archipelago: Node3D
 var TREE_COUNT := 320
 var terrain_material: ShaderMaterial
 var water_material: ShaderMaterial
@@ -115,22 +119,24 @@ func set_weather(state: String) -> void:
 
 # ───────── Queries ─────────
 
+## Names the land and lays out deposits, sites and rival islands.
+func survey(rival_count: int) -> void:
+	atlas = Atlas.new(world, world_seed if world_seed != 0 else 42077, rival_count)
+
+## How well a spot suits a building: {mult, note}.
+func site_bonus(building: String, wx: float, wz: float) -> Dictionary:
+	return atlas.site_bonus(building, wx, wz) if atlas != null else Atlas.NEUTRAL
+
 func half_extent() -> float:
 	return world.field.half
 
 func ground_height(wx: float, wz: float) -> float:
+	if archipelago != null and maxf(absf(wx), absf(wz)) > world.field.half:
+		return archipelago.call("ground_height", wx, wz)
 	return world.field.height(wx, wz)
 
-## Ground a building can stand on: dry, not too steep, below the summits.
 func is_buildable(wx: float, wz: float) -> bool:
-	var f: HeightField = world.field
-	if absf(wx) > f.half - 8.0 or absf(wz) > f.half - 8.0:
-		return false
-	for offset: Vector2 in [Vector2.ZERO, Vector2(3, 0), Vector2(-3, 0), Vector2(0, 3), Vector2(0, -3)]:
-		if f.is_water(wx + offset.x, wz + offset.y):
-			return false
-	var y := f.height(wx, wz)
-	return y >= HeightField.SEA_Y + 0.1 and y < f.snow_line * 0.68 and f.slope(wx, wz) < 0.55
+	return world.field.is_buildable(wx, wz)
 
 # ───────── Ground and water ─────────
 

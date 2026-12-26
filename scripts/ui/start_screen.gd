@@ -9,6 +9,15 @@ const STEP_TITLES: PackedStringArray = ["World", "Kingdom", "Ruler", "Starting"]
 var _hero_view: Control
 var _wizard_view: Control
 
+const ChartJob := preload("res://scripts/ui/chart_job.gd")
+const Atlas := preload("res://scripts/world/gen/atlas.gd")
+const PREVIEW := 246.0
+var _preview: TextureRect
+var _preview_name: Label
+var _preview_detail: Label
+var _preview_wait: Timer
+var _chart_job: ChartJob
+
 var _seed_edit: LineEdit
 var _era_btn: OptionButton
 var _diff_btn: OptionButton
@@ -139,6 +148,8 @@ func _build_hero_view() -> Control:
 	new_btn.pressed.connect(func() -> void:
 		_hero_view.visible = false
 		_wizard_view.visible = true
+		if _preview.texture == null:
+			_request_preview()
 	)
 	UITheme.press_feedback(new_btn)
 	v.add_child(new_btn)
@@ -304,9 +315,12 @@ func _build_step1() -> Control:
 		var r := RandomNumberGenerator.new()
 		r.randomize()
 		_seed_edit.text = str(r.randi_range(1, 999999))
+		_request_preview()
 	, "gold")
 	rnd.custom_minimum_size = Vector2(120, 44)
 	seed_row.add_child(rnd)
+	_territory_btn = _opt(TERRITORIES, 1)
+	_field_row(v, "Territory Size", _territory_btn)
 	_era_btn = _opt(ERAS, 1)
 	_field_row(v, "Historical Era", _era_btn)
 	_diff_btn = _opt(DIFFS, 0)
@@ -315,7 +329,50 @@ func _build_step1() -> Control:
 	hint.add_theme_color_override("font_color", UITheme.TEXT_FAINT)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(hint)
-	return sc
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := UITheme.hbox(18)
+	row.add_child(sc)
+	row.add_child(_build_preview())
+	return row
+
+## A chart of the land the chosen seed and size will give.
+func _build_preview() -> Control:
+	var box := UITheme.vbox(6)
+	box.custom_minimum_size = Vector2(PREVIEW, 0)
+	_preview = TextureRect.new()
+	_preview.custom_minimum_size = Vector2(PREVIEW, PREVIEW)
+	_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	box.add_child(_preview)
+	_preview_name = UITheme.make_label("", 17, UITheme.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER)
+	box.add_child(_preview_name)
+	_preview_detail = UITheme.make_label("Surveying…", 13, UITheme.TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	box.add_child(_preview_detail)
+	_chart_job = ChartJob.new()
+	add_child(_chart_job)
+	_chart_job.painted.connect(_on_preview_painted)
+	_preview_wait = Timer.new()
+	_preview_wait.one_shot = true
+	_preview_wait.wait_time = 0.35
+	_preview_wait.timeout.connect(_request_preview)
+	add_child(_preview_wait)
+	_seed_edit.text_changed.connect(func(_t: String) -> void: _preview_wait.start())
+	_territory_btn.item_selected.connect(func(_i: int) -> void: _request_preview())
+	return box
+
+func _request_preview() -> void:
+	_preview_detail.text = "Surveying…"
+	_chart_job.request(null, _seed_value(), TERRITORIES[_territory_btn.selected].to_lower(), 256)
+
+func _on_preview_painted(image: Image, world: RefCounted) -> void:
+	_preview.texture = ImageTexture.create_from_image(image)
+	_preview_name.text = "Isle of " + Atlas.name_island(_seed_value())
+	_preview_detail.text = "%d rivers · %d lakes · %d peaks" % [world.get("rivers").size(), world.get("lakes").size(), world.get("peaks").size()]
+
+func _seed_value() -> int:
+	var seed_text: String = _seed_edit.text.strip_edges()
+	var value: int = int(seed_text) if seed_text.is_valid_int() else int(abs(hash(seed_text)) % 999999) + 1
+	return value if value != 0 else 1
 
 func _build_step2() -> Control:
 	var bag := _make_step_scroll()
@@ -392,8 +449,6 @@ func _build_step4() -> Control:
 	var bag := _make_step_scroll()
 	var sc: ScrollContainer = bag["scroll"]
 	var v: VBoxContainer = bag["vbox"]
-	_territory_btn = _opt(TERRITORIES, 1)
-	_field_row(v, "Territory Size", _territory_btn)
 	_rivals_spin = SpinBox.new()
 	_rivals_spin.min_value = 2
 	_rivals_spin.max_value = 5
@@ -478,10 +533,7 @@ func _quick_start() -> void:
 	})
 
 func _collect() -> Dictionary:
-	var seed_text: String = _seed_edit.text.strip_edges()
-	var seed_val: int = int(seed_text) if seed_text.is_valid_int() else int(abs(hash(seed_text)) % 999999) + 1
-	if seed_val == 0:
-		seed_val = 1
+	var seed_val := _seed_value()
 	var traits: PackedStringArray = []
 	for i in _trait_checks.size():
 		if _trait_checks[i].button_pressed:
