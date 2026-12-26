@@ -76,6 +76,14 @@ func _update_thermal() -> void:
 		thermal_level -= 1
 		_cool = 0
 
+## The frame rate a cap can actually deliver on this screen. With vsync a frame
+## waits for a whole number of refreshes. 0 means uncapped (judged against 60).
+static func reachable_fps(target_fps: int, refresh_hz: float, vsync: bool) -> int:
+	var target: int = target_fps if target_fps > 0 else 60
+	if refresh_hz <= 0.0 or not vsync:
+		return target
+	return roundi(refresh_hz / maxf(1.0, ceilf(refresh_hz / target - 0.01)))
+
 ## Preset suggestion from a short benchmark taken on `current`.
 static func recommend(average_fps: float, current: String) -> String:
 	var i: int = Matrix.PRESET_NAMES.find(current)

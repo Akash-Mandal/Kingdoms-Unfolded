@@ -28,6 +28,7 @@ func _ready() -> void:
 		current_preset = tier_to_preset(device_tier)
 		current_config = Matrix.preset(current_preset)
 		save()
+		_write_renderer_override()
 	_refresh.call_deferred()
 
 func tier_to_preset(tier: String) -> String:
@@ -154,7 +155,8 @@ func _commit() -> void:
 
 func _refresh() -> void:
 	var saved: Dictionary = current_config
-	_governor.configure(int(saved["target_fps"]), float(saved["render_scale"]),
+	var goal: int = Governor.reachable_fps(int(saved["target_fps"]), DisplayServer.screen_get_refresh_rate(), int(saved["vsync"]) != 0)
+	_governor.configure(goal, float(saved["render_scale"]),
 		saved["dynamic_res"], saved["thermal_guard"])
 	var cfg: Dictionary = get_config()
 	_apply_engine(cfg)

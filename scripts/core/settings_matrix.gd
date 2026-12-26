@@ -143,7 +143,8 @@ static func load_vault(data: Dictionary) -> Dictionary:
 
 ## The old panel always stored a whole preset, so only carry clear user choices.
 static func _from_v1(old: Dictionary, name: String) -> Dictionary:
-	var out: Dictionary = {}
+	# The renderer choice is new, so existing players keep what they run today.
+	var out: Dictionary = {"renderer": "auto"}
 	for key in ["fog_density_mult", "glow_enabled", "vsync"]:
 		if old.has(key):
 			out[key] = old[key]

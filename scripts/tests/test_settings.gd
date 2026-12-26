@@ -96,6 +96,8 @@ func _migrate(m: GDScript) -> void:
 	_check(cfg["render_scale"] == 0.88, "untouched old scale follows the new preset")
 	_check(cfg["shadows"] == "off", "shadows-off choice kept")
 	_check(cfg["fog_density_mult"] == 1.2 and cfg["glow_enabled"] == false and cfg["vsync"] == 0, "extras kept")
+	var old_potato: Dictionary = m.load_vault({"preset": "potato", "config": {}})["config"]
+	_check(old_potato["renderer"] == "auto", "upgrading never switches the renderer")
 	old["config"]["render_scale"] = 0.75
 	_check((m.load_vault(old)["config"] as Dictionary)["render_scale"] == 0.75, "chosen scale kept")
 	var v2 := {"schema": 2, "preset": "high", "config": {"npc_cap": 50}}
@@ -128,6 +130,12 @@ func _dynamic_resolution(g: GDScript) -> void:
 	gov.sample(0.0)
 	gov.sample(0.0)
 	_check(gov.scale == 0.8, "paused samples ignored")
+	# A frame held for vsync waits for a whole refresh, so 40 on 60 Hz can read 30.
+	_check(g.reachable_fps(40, 60.0, true) == 30, "40 cap on 60 Hz")
+	_check(g.reachable_fps(40, 120.0, true) == 40, "40 cap on 120 Hz")
+	_check(g.reachable_fps(60, 60.0, true) == 60 and g.reachable_fps(30, 60.0, true) == 30, "even caps")
+	_check(g.reachable_fps(0, 90.0, true) == 45 and g.reachable_fps(0, 48.0, true) == 48, "uncapped")
+	_check(g.reachable_fps(40, 60.0, false) == 40 and g.reachable_fps(40, -1.0, true) == 40, "no vsync / unknown")
 	_check(g.recommend(60.0, "balanced") == "high", "headroom steps up")
 	_check(g.recommend(35.0, "balanced") == "low", "slow steps down")
 	_check(g.recommend(20.0, "balanced") == "potato", "very slow steps down twice")
